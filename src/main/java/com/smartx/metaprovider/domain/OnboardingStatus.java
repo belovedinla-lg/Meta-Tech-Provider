@@ -1,0 +1,12 @@
+package com.smartx.metaprovider.domain;
+
+public enum OnboardingStatus {
+    INITIATED,
+    TOKEN_EXCHANGED,
+    PHONE_REGISTERED,
+    WEBHOOK_SUBSCRIBED,
+    COMPLETED,
+    TOKEN_EXCHANGE_FAILED,
+    PHONE_REGISTRATION_FAILED,
+    WEBHOOK_SUBSCRIPTION_FAILED
+}

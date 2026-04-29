@@ -1,0 +1,42 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import ProtectedRoute from './components/ProtectedRoute'
+import OnboardingGuard from './components/OnboardingGuard'
+import WorkflowList from './pages/WorkflowList'
+import FlowBuilder from './pages/FlowBuilder'
+import LoginRedirect from './pages/LoginRedirect'
+import OnboardingDashboard from './pages/OnboardingDashboard'
+import OnboardingStatusPage from './pages/OnboardingStatusPage'
+
+function NotFound() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gray-50">
+      <div className="text-center">
+        <h1 className="text-4xl font-bold text-gray-800 mb-2">404</h1>
+        <p className="text-gray-500">Page not found</p>
+      </div>
+    </div>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginRedirect />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/onboarding" element={<OnboardingDashboard />} />
+          <Route path="/onboarding/status" element={<OnboardingStatusPage />} />
+          <Route element={<OnboardingGuard />}>
+            <Route path="/flows" element={<WorkflowList />} />
+            <Route path="/flows/new" element={<FlowBuilder />} />
+            <Route path="/flows/:id" element={<FlowBuilder />} />
+          </Route>
+        </Route>
+        <Route path="/" element={<Navigate to="/flows" replace />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+
+export default App

@@ -1,0 +1,42 @@
+package com.smartx.metaprovider.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Data
+@ConfigurationProperties(prefix = "app")
+public class AppProperties {
+
+    private Meta meta = new Meta();
+    private Security security = new Security();
+    private Encryption encryption = new Encryption();
+    private Features features = new Features();
+
+    @Data
+    public static class Meta {
+        private String appId;
+        private String appSecret;
+        private String graphApiVersion = "v19.0";
+        private String webhookVerifyToken;
+        private String webhookUrl;
+    }
+
+    @Data
+    public static class Security {
+        private String jwtSecret;
+        private long jwtExpirationMs = 86400000L;
+        private String adminUsername = "admin";
+        private String adminPassword = "admin123";
+    }
+
+    @Data
+    public static class Encryption {
+        private String tokenKey;
+    }
+
+    @Data
+    public static class Features {
+        private boolean embeddedSignupEnabled = true;
+        private boolean flowBuilderEnabled = true;
+    }
+}

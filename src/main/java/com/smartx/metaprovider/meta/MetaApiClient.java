@@ -1,0 +1,35 @@
+package com.smartx.metaprovider.meta;
+
+import com.smartx.metaprovider.meta.dto.BusinessTokenDto;
+import com.smartx.metaprovider.meta.dto.MessageResponse;
+import com.smartx.metaprovider.meta.dto.TemplateConfig;
+
+public interface MetaApiClient {
+
+    /**
+     * Exchange a short-lived token code for a long-lived business access token.
+     * Must complete within 30 seconds of token code issuance.
+     */
+    BusinessTokenDto exchangeToken(String code, String wabaId);
+
+    /**
+     * Register a phone number with the WhatsApp Cloud API.
+     * Throws DuplicateRegistrationException if already registered.
+     */
+    void registerPhoneNumber(String phoneNumberId, String accessToken);
+
+    /**
+     * Subscribe the application to webhook events for the given WABA.
+     */
+    void subscribeWebhook(String wabaId, String accessToken, String webhookUrl, String verifyToken);
+
+    /**
+     * Send a plain text message via WhatsApp Cloud API.
+     */
+    MessageResponse sendTextMessage(String phoneNumberId, String to, String text, String accessToken);
+
+    /**
+     * Send an approved template message via WhatsApp Cloud API.
+     */
+    MessageResponse sendTemplateMessage(String phoneNumberId, String to, TemplateConfig template, String accessToken);
+}

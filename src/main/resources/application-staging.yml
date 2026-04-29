@@ -1,0 +1,14 @@
+spring:
+  jpa:
+    show-sql: false
+
+app:
+  meta:
+    webhook-url: https://staging.smartx.com/api/v1/webhooks/meta
+  features:
+    embedded-signup-enabled: true
+    flow-builder-enabled: true
+
+logging:
+  level:
+    com.smartx: INFO

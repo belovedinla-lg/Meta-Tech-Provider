@@ -1,2 +1,150 @@
-# Meta-Tech-Provider
-A platform for Meta WhatsApp Embedded Signup integration and Flow Builder development, enabling seamless onboarding, automation, and messaging workflows for business users.
+# Meta WhatsApp Tech Provider
+
+Spring Boot application for Meta WhatsApp Business API integration with Embedded Signup and Flow Builder.
+
+## Features
+
+- **Embedded Signup**: Direct WhatsApp Business Account onboarding via Meta SDK
+- **Token Management**: Secure AES-256-GCM encrypted token storage
+- **Webhook Handling**: HMAC-validated webhook processing with async routing
+- **Flow Builder**: Create and manage automated messaging workflows
+- **Flow Engine**: Trigger-based workflow execution (keyword match, message received, account updates)
+- **RBAC**: Role-based access control (Admin, Business Customer)
+- **Monitoring**: Spring Boot Actuator + Micrometer metrics
+- **Data Retention**: Automated purge jobs for webhook events and logs
+
+## Tech Stack
+
+- Java 21
+- Spring Boot 3.2.5
+- PostgreSQL 16
+- Flyway migrations
+- Spring Security + JWT
+- jqwik (property-based testing)
+- Testcontainers + WireMock
+
+## Prerequisites
+
+- JDK 21+
+- Maven 3.9+
+- PostgreSQL 16+
+- Docker (optional)
+
+## Environment Variables
+
+Required:
+```bash
+DATABASE_URL=jdbc:postgresql://localhost:5432/smartx_dev
+DATABASE_USERNAME=smartx
+DATABASE_PASSWORD=smartx
+META_APP_ID=your-meta-app-id
+META_APP_SECRET=your-meta-app-secret
+TOKEN_ENCRYPTION_KEY=base64-encoded-32-byte-key
+JWT_SECRET=your-jwt-secret-key
+WEBHOOK_VERIFY_TOKEN=your-webhook-verify-token
+GRAPH_API_VERSION=v19.0
+WEBHOOK_URL=https://your-domain.com/api/v1/webhooks/meta
+```
+
+## Quick Start
+
+### Local Development
+
+```bash
+# Start PostgreSQL
+docker-compose up -d postgres
+
+# Run application
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+### Docker Compose
+
+```bash
+# Set environment variables in .env file
+cp .env.example .env
+
+# Start all services
+docker-compose up -d
+```
+
+## API Endpoints
+
+### Onboarding
+- `GET /api/v1/onboarding/init` - Get Meta SDK config
+- `POST /api/v1/onboarding/callback` - Submit signup credentials
+- `GET /api/v1/onboarding/{wabaId}/status` - Get onboarding status
+- `GET /api/v1/onboarding/{wabaId}/events` - Get event history (Admin)
+
+### Webhooks
+- `GET /api/v1/webhooks/meta` - Webhook verification
+- `POST /api/v1/webhooks/meta` - Receive webhook events
+- `GET /api/v1/webhooks/events` - Query webhook logs (Admin)
+
+### Flow Builder
+- `POST /api/v1/workflows` - Create workflow
+- `GET /api/v1/workflows` - List workflows
+- `GET /api/v1/workflows/{id}` - Get workflow
+- `PUT /api/v1/workflows/{id}` - Update workflow
+- `PATCH /api/v1/workflows/{id}/status` - Enable/disable workflow
+- `DELETE /api/v1/workflows/{id}` - Delete workflow
+
+### Monitoring
+- `GET /actuator/health` - Health check
+- `GET /actuator/metrics` - Application metrics
+
+## Testing
+
+```bash
+# Run all tests
+mvn verify
+
+# Run unit tests only
+mvn test
+
+# Run integration tests only
+mvn verify -DskipUnitTests
+```
+
+## Database Migrations
+
+Flyway migrations are in `src/main/resources/db/migration/`:
+- V1: Customer table
+- V2: Business token table
+- V3: Onboarding record table
+- V4: Workflow table
+- V5: Webhook event table
+- V6: Onboarding event log + idempotency record tables
+
+## Security
+
+- All endpoints require JWT authentication except:
+  - `GET /api/v1/webhooks/meta` (webhook verification)
+  - `GET /actuator/health`
+  - `GET /api/v1/onboarding/init`
+- Business tokens encrypted with AES-256-GCM
+- Webhook HMAC signature validation (X-Hub-Signature-256)
+- WABA-scoped resource isolation for Business Customer role
+
+## Architecture
+
+```
+Frontend (React + Meta SDK)
+    ↓
+API Gateway (Spring Security + JWT)
+    ↓
+┌─────────────────┬──────────────────┬─────────────────┐
+│ Onboarding      │ Webhook Handler  │ Flow Builder    │
+│ Service         │ Service          │ Engine          │
+└────────┬────────┴────────┬─────────┴────────┬────────┘
+         │                 │                  │
+         └─────────────────┼──────────────────┘
+                           │
+                    Meta Integration Layer
+                           │
+                    Meta Graph API + Cloud API
+```
+
+## License
+
+MIT

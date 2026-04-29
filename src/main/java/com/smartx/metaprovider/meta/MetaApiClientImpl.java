@@ -1,0 +1,188 @@
+package com.smartx.metaprovider.meta;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartx.metaprovider.config.AppProperties;
+import com.smartx.metaprovider.meta.dto.BusinessTokenDto;
+import com.smartx.metaprovider.meta.dto.MessageResponse;
+import com.smartx.metaprovider.meta.dto.TemplateConfig;
+import com.smartx.metaprovider.meta.exception.DuplicateRegistrationException;
+import com.smartx.metaprovider.meta.exception.MetaApiException;
+import com.smartx.metaprovider.meta.exception.TokenExpiredException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.*;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Component
+public class MetaApiClientImpl implements MetaApiClient {
+
+    private static final int MAX_RETRIES = 3;
+    private static final long[] BACKOFF_MS = {1000L, 2000L, 4000L};
+
+    private final RestTemplate restTemplate;
+    private final AppProperties appProperties;
+    private final ObjectMapper objectMapper;
+
+    public MetaApiClientImpl(AppProperties appProperties) {
+        this.appProperties = appProperties;
+        this.restTemplate = new RestTemplate();
+        this.objectMapper = new ObjectMapper();
+    }
+
+    private String graphUrl(String path) {
+        return "https://graph.facebook.com/" + appProperties.getMeta().getGraphApiVersion() + path;
+    }
+
+    @Override
+    public BusinessTokenDto exchangeToken(String code, String wabaId) {
+        String url = graphUrl("/oauth/access_token");
+        Map<String, String> body = Map.of(
+                "client_id", appProperties.getMeta().getAppId(),
+                "client_secret", appProperties.getMeta().getAppSecret(),
+                "code", code
+        );
+        return executeWithRetry("exchangeToken", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(body, null), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            if (node.has("error")) {
+                String errorCode = node.path("error").path("code").asText();
+                if ("100".equals(errorCode) || errorCode.contains("expired")) {
+                    throw new TokenExpiredException("Token code has expired");
+                }
+                throw new MetaApiException("Token exchange failed: " + node.path("error").path("message").asText(), response.getStatusCode().value());
+            }
+            BusinessTokenDto dto = new BusinessTokenDto();
+            dto.setAccessToken(node.path("access_token").asText());
+            dto.setTokenType(node.path("token_type").asText("Bearer"));
+            return dto;
+        }, false);
+    }
+
+    @Override
+    public void registerPhoneNumber(String phoneNumberId, String accessToken) {
+        String url = graphUrl("/" + phoneNumberId + "/register");
+        Map<String, Object> body = Map.of("messaging_product", "whatsapp");
+        executeWithRetry("registerPhoneNumber", () -> {
+            try {
+                restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            } catch (HttpClientErrorException e) {
+                String responseBody = e.getResponseBodyAsString();
+                if (responseBody.contains("already_registered") || responseBody.contains("Duplicate")) {
+                    throw new DuplicateRegistrationException("Phone number already registered: " + phoneNumberId);
+                }
+                throw new MetaApiException("Phone registration failed: " + responseBody, e.getStatusCode().value());
+            }
+            return null;
+        }, true);
+    }
+
+    @Override
+    public void subscribeWebhook(String wabaId, String accessToken, String webhookUrl, String verifyToken) {
+        String url = graphUrl("/" + wabaId + "/subscribed_apps");
+        Map<String, Object> body = Map.of(
+                "subscribed_fields", List.of("messages", "message_deliveries", "message_reads")
+        );
+        executeWithRetry("subscribeWebhook", () -> {
+            restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            return null;
+        }, true);
+    }
+
+    @Override
+    public MessageResponse sendTextMessage(String phoneNumberId, String to, String text, String accessToken) {
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", "text",
+                "text", Map.of("body", text)
+        );
+        return executeWithRetry("sendTextMessage", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    @Override
+    public MessageResponse sendTemplateMessage(String phoneNumberId, String to, TemplateConfig template, String accessToken) {
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+        Map<String, Object> templateBody = new HashMap<>();
+        templateBody.put("name", template.getTemplateName());
+        templateBody.put("language", Map.of("code", template.getLanguageCode()));
+        if (template.getComponents() != null) {
+            templateBody.put("components", template.getComponents());
+        }
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", "template",
+                "template", templateBody
+        );
+        return executeWithRetry("sendTemplateMessage", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    private HttpEntity<String> buildJsonRequest(Object body, String accessToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        if (accessToken != null) {
+            headers.setBearerAuth(accessToken);
+        }
+        try {
+            return new HttpEntity<>(objectMapper.writeValueAsString(body), headers);
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot serialize request body", e);
+        }
+    }
+
+    @FunctionalInterface
+    private interface MetaCall<T> {
+        T call() throws Exception;
+    }
+
+    private <T> T executeWithRetry(String operation, MetaCall<T> call, boolean retryOnError) {
+        Exception lastException = null;
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            long start = System.currentTimeMillis();
+            try {
+                T result = call.call();
+                long latency = System.currentTimeMillis() - start;
+                log.info("[META_API] operation={} attempt={} status=SUCCESS latencyMs={}", operation, attempt, latency);
+                return result;
+            } catch (TokenExpiredException | DuplicateRegistrationException e) {
+                // Non-retryable
+                throw (RuntimeException) e;
+            } catch (Exception e) {
+                long latency = System.currentTimeMillis() - start;
+                log.warn("[META_API] operation={} attempt={} status=FAILED latencyMs={} error={}", operation, attempt, latency, e.getMessage());
+                lastException = e;
+                if (!retryOnError || attempt == MAX_RETRIES) break;
+                try {
+                    Thread.sleep(BACKOFF_MS[attempt]);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        if (lastException instanceof RuntimeException re) throw re;
+        throw new MetaApiException("Meta API call failed after retries: " + operation, 502);
+    }
+}

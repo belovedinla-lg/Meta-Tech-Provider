@@ -1,0 +1,38 @@
+package com.smartx.metaprovider.domain;
+
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "customer")
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+public class Customer {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    @Column(name = "business_name", nullable = false)
+    private String businessName;
+
+    @Column(name = "waba_id", unique = true, nullable = false)
+    private String wabaId;
+
+    @Column(name = "phone_number_id")
+    private String phoneNumberId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private CustomerStatus status = CustomerStatus.PENDING;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt = Instant.now();
+
+    @UpdateTimestamp
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+}

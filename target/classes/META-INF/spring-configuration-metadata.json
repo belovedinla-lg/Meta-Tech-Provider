@@ -1,0 +1,102 @@
+{
+  "groups": [
+    {
+      "name": "app",
+      "type": "com.smartx.metaprovider.config.AppProperties",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties"
+    },
+    {
+      "name": "app.encryption",
+      "type": "com.smartx.metaprovider.config.AppProperties$Encryption",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties",
+      "sourceMethod": "getEncryption()"
+    },
+    {
+      "name": "app.features",
+      "type": "com.smartx.metaprovider.config.AppProperties$Features",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties",
+      "sourceMethod": "getFeatures()"
+    },
+    {
+      "name": "app.meta",
+      "type": "com.smartx.metaprovider.config.AppProperties$Meta",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties",
+      "sourceMethod": "getMeta()"
+    },
+    {
+      "name": "app.security",
+      "type": "com.smartx.metaprovider.config.AppProperties$Security",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties",
+      "sourceMethod": "getSecurity()"
+    }
+  ],
+  "properties": [
+    {
+      "name": "app.encryption.token-key",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Encryption"
+    },
+    {
+      "name": "app.features.embedded-signup-enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Features",
+      "defaultValue": true
+    },
+    {
+      "name": "app.features.flow-builder-enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Features",
+      "defaultValue": true
+    },
+    {
+      "name": "app.meta.app-id",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Meta"
+    },
+    {
+      "name": "app.meta.app-secret",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Meta"
+    },
+    {
+      "name": "app.meta.graph-api-version",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Meta",
+      "defaultValue": "v19.0"
+    },
+    {
+      "name": "app.meta.webhook-url",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Meta"
+    },
+    {
+      "name": "app.meta.webhook-verify-token",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Meta"
+    },
+    {
+      "name": "app.security.admin-password",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Security",
+      "defaultValue": "admin123"
+    },
+    {
+      "name": "app.security.admin-username",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Security",
+      "defaultValue": "admin"
+    },
+    {
+      "name": "app.security.jwt-expiration-ms",
+      "type": "java.lang.Long",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Security",
+      "defaultValue": 86400000
+    },
+    {
+      "name": "app.security.jwt-secret",
+      "type": "java.lang.String",
+      "sourceType": "com.smartx.metaprovider.config.AppProperties$Security"
+    }
+  ],
+  "hints": []
+}
