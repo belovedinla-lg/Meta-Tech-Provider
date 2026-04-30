@@ -1,10 +1,10 @@
 package com.smartx.metaprovider.domain;
 
-import com.smartx.metaprovider.persistence.JsonbConverter;
-import com.smartx.metaprovider.persistence.JsonbListConverter;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.List;
@@ -34,11 +34,11 @@ public class Workflow {
     @Column(name = "trigger_type", nullable = false)
     private TriggerType triggerType;
 
-    @Convert(converter = JsonbConverter.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "trigger_config", columnDefinition = "jsonb", nullable = false)
     private Map<String, Object> triggerConfig;
 
-    @Convert(converter = JsonbListConverter.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb", nullable = false)
     private List<Map<String, Object>> actions;
 

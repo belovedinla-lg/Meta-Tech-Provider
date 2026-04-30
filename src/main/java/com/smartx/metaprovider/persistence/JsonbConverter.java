@@ -4,73 +4,41 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
+import org.postgresql.util.PGobject;
 
+import java.sql.SQLException;
 import java.util.Map;
 
 /**
  * JPA AttributeConverter for PostgreSQL jsonb columns containing a JSON object.
- *
- * Hibernate 6 sends the value as a plain varchar by default, which PostgreSQL
- * rejects for jsonb columns. We use reflection to create a PGobject at runtime
- * (the driver is on the classpath at runtime but declared as scope=runtime in
- * pom.xml, so we cannot import it directly).
+ * Returns PGobject so the JDBC driver correctly binds the value as jsonb.
  */
 @Converter
-public class JsonbConverter implements AttributeConverter<Map<String, Object>, Object> {
+public class JsonbConverter implements AttributeConverter<Map<String, Object>, PGobject> {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Override
-    public Object convertToDatabaseColumn(Map<String, Object> attribute) {
-        String json = "{}";
-        if (attribute != null) {
-            try {
-                json = MAPPER.writeValueAsString(attribute);
-            } catch (Exception e) {
-                throw new IllegalArgumentException("Cannot convert map to JSON", e);
-            }
+    public PGobject convertToDatabaseColumn(Map<String, Object> attribute) {
+        try {
+            PGobject pg = new PGobject();
+            pg.setType("jsonb");
+            pg.setValue(attribute == null ? "{}" : MAPPER.writeValueAsString(attribute));
+            return pg;
+        } catch (SQLException | com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("Cannot convert map to jsonb", e);
         }
-        return buildPgObject(json);
     }
 
     @Override
-    public Map<String, Object> convertToEntityAttribute(Object dbData) {
-        if (dbData == null) return Map.of();
-        String raw = extractString(dbData);
-        if (raw == null || raw.isBlank()) return Map.of();
-        try {
-            return MAPPER.readValue(raw, new TypeReference<>() {});
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Cannot parse JSON to map", e);
+    public Map<String, Object> convertToEntityAttribute(PGobject dbData) {
+        if (dbData == null || dbData.getValue() == null || dbData.getValue().isBlank()) {
+            return Map.of();
         }
-    }
-
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    /**
-     * Creates a org.postgresql.util.PGobject via reflection so we don't need
-     * a compile-time dependency on the PostgreSQL driver.
-     */
-    static Object buildPgObject(String json) {
         try {
-            Class<?> pgObjectClass = Class.forName("org.postgresql.util.PGobject");
-            Object pgObject = pgObjectClass.getDeclaredConstructor().newInstance();
-            pgObjectClass.getMethod("setType", String.class).invoke(pgObject, "jsonb");
-            pgObjectClass.getMethod("setValue", String.class).invoke(pgObject, json);
-            return pgObject;
+            return MAPPER.readValue(dbData.getValue(), new TypeReference<>() {});
         } catch (Exception e) {
-            // Fallback: return the raw string (works for H2 in tests)
-            return json;
-        }
-    }
-
-    static String extractString(Object dbData) {
-        if (dbData instanceof String s) return s;
-        try {
-            // PGobject.getValue()
-            return (String) dbData.getClass().getMethod("getValue").invoke(dbData);
-        } catch (Exception e) {
-            return dbData.toString();
+            throw new IllegalArgumentException("Cannot parse jsonb to map", e);
         }
     }
 }
