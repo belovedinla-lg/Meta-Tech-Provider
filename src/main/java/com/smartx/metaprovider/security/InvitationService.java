@@ -49,14 +49,28 @@ public class InvitationService {
     public InvitationResult createOwnerInvitation(String wabaId, String email) {
         Customer customer = customerRepository.findByWabaId(wabaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found for wabaId=" + wabaId));
+        return createUserAndInvitation(UserRole.WABA_OWNER, wabaId, customer, email);
+    }
 
-        if (appUserRepository.existsByEmail(email)) {
+    /**
+     * Creates an inactive WABA_AGENT user for the same WABA as the calling owner and
+     * dispatches an invitation email.
+     */
+    @Transactional
+    public InvitationResult createAgentInvitation(String wabaId, String email) {
+        Customer customer = customerRepository.findByWabaId(wabaId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer not found for wabaId=" + wabaId));
+        return createUserAndInvitation(UserRole.WABA_AGENT, wabaId, customer, email);
+    }
+
+    private InvitationResult createUserAndInvitation(UserRole role, String wabaId, Customer customer, String email) {
+        if (appUserRepository.existsByEmail(email.toLowerCase())) {
             throw new IllegalStateException("A user with this email already exists: " + email);
         }
 
         AppUser user = AppUser.builder()
                 .email(email.toLowerCase())
-                .role(UserRole.WABA_OWNER)
+                .role(role)
                 .wabaId(wabaId)
                 .customer(customer)
                 .isActive(true)

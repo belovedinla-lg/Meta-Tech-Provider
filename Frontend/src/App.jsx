@@ -10,6 +10,7 @@ import AdminCustomers from './pages/AdminCustomers'
 import SetPasswordPage from './pages/SetPasswordPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
+import TeamPage from './pages/TeamPage'
 
 function NotFound() {
   return (
@@ -38,6 +39,7 @@ function App() {
             <Route path="/flows" element={<WorkflowList />} />
             <Route path="/flows/new" element={<FlowBuilder />} />
             <Route path="/flows/:id" element={<FlowBuilder />} />
+            <Route path="/team" element={<TeamPage />} />
           </Route>
         </Route>
         <Route path="/" element={<Navigate to="/flows" replace />} />

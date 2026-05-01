@@ -72,6 +72,12 @@ function WorkflowList() {
             <span className="text-base font-bold text-gray-900">SmartX Flow Builder</span>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => navigate('/team')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Manage team"
+            >
+              Team
+            </button>
             <button onClick={() => navigate('/flows/new')}
               className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-all shadow-sm hover:shadow-md"
               style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}
