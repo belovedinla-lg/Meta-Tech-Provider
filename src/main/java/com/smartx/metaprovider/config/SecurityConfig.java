@@ -65,6 +65,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Public endpoints
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/set-initial-password").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/webhooks/meta").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/meta").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()

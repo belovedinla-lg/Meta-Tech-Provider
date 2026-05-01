@@ -6,6 +6,8 @@ import com.smartx.metaprovider.repository.AppUserRepository;
 import com.smartx.metaprovider.security.dto.LoginRequest;
 import com.smartx.metaprovider.security.dto.LoginResponse;
 import com.smartx.metaprovider.security.dto.MeResponse;
+import com.smartx.metaprovider.security.dto.SetInitialPasswordRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -27,6 +29,7 @@ public class AuthController {
     private final AppProperties appProperties;
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
+    private final InvitationService invitationService;
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request) {
@@ -57,6 +60,16 @@ public class AuthController {
             log.error("Login error: {}", e.getMessage(), e);
             throw e;
         }
+    }
+
+    @PostMapping("/set-initial-password")
+    public ResponseEntity<LoginResponse> setInitialPassword(@Valid @RequestBody SetInitialPasswordRequest request) {
+        String hashed = passwordEncoder.encode(request.getPassword());
+        AppUser user = invitationService.consumeFirstLoginToken(
+                request.getToken(), hashed, request.getDisplayName());
+        String role = user.getRole().name();
+        String token = jwtTokenProvider.generateToken(user.getEmail(), List.of(role), user.getWabaId());
+        return ResponseEntity.ok(new LoginResponse(token, user.getEmail(), role));
     }
 
     @GetMapping("/me")

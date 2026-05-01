@@ -7,6 +7,7 @@ import LoginRedirect from './pages/LoginRedirect'
 import OnboardingDashboard from './pages/OnboardingDashboard'
 import OnboardingStatusPage from './pages/OnboardingStatusPage'
 import AdminCustomers from './pages/AdminCustomers'
+import SetPasswordPage from './pages/SetPasswordPage'
 
 function NotFound() {
   return (
@@ -24,6 +25,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginRedirect />} />
+        <Route path="/onboarding/set-password" element={<SetPasswordPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="/onboarding" element={<OnboardingDashboard />} />
           <Route path="/onboarding/status" element={<OnboardingStatusPage />} />

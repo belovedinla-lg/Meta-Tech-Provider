@@ -2,6 +2,74 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { adminService } from '../services/adminService'
 
+function InviteOwnerModal({ wabaId, businessName, onClose, onInvited }) {
+  const [email, setEmail] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [inviteLink, setInviteLink] = useState('')
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const res = await adminService.inviteOwner(wabaId, email)
+      setInviteLink(res.data.inviteLink)
+      onInvited?.()
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Failed to send invite')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function copyLink() {
+    navigator.clipboard.writeText(inviteLink)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-1">Invite owner</h2>
+        <p className="text-sm text-gray-500 mb-4">{businessName ?? wabaId}</p>
+
+        {!inviteLink ? (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+              <input
+                type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus
+                placeholder="owner@business.com"
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+            </div>
+            {error && <div className="bg-red-50 border border-red-200 rounded-md px-3 py-2 text-sm text-red-700">{typeof error === 'string' ? error : JSON.stringify(error)}</div>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">Cancel</button>
+              <button type="submit" disabled={loading} className="px-4 py-2 text-sm text-white rounded-md disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}>
+                {loading ? 'Sending…' : 'Send invite'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            <div className="bg-green-50 border border-green-200 rounded-md px-3 py-2 text-sm text-green-700">
+              Invitation created. Share this link with the customer (email delivery coming soon):
+            </div>
+            <div className="bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-xs text-gray-700 font-mono break-all">
+              {inviteLink}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={copyLink} className="px-4 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">Copy link</button>
+              <button onClick={onClose} className="px-4 py-2 text-sm text-white rounded-md" style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}>Done</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function decodeJwt(token) {
   try {
     const payload = token.split('.')[1]
@@ -39,6 +107,7 @@ export default function AdminCustomers() {
   const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [inviteFor, setInviteFor] = useState(null)
 
   useEffect(() => {
     const token = localStorage.getItem('smartx_auth_token')
@@ -92,14 +161,15 @@ export default function AdminCustomers() {
                 <th className="text-left px-4 py-3 font-semibold text-gray-700">Status</th>
                 <th className="text-left px-4 py-3 font-semibold text-gray-700">Workflows</th>
                 <th className="text-left px-4 py-3 font-semibold text-gray-700">Onboarded</th>
+                <th className="text-right px-4 py-3 font-semibold text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">Loading…</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500">Loading…</td></tr>
               )}
               {!loading && customers.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">No customers yet.</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500">No customers yet.</td></tr>
               )}
               {!loading && customers.map((c) => (
                 <tr key={c.wabaId} className="border-b border-gray-100 hover:bg-gray-50">
@@ -109,6 +179,14 @@ export default function AdminCustomers() {
                   <td className="px-4 py-3"><StatusBadge status={c.status} /></td>
                   <td className="px-4 py-3 text-gray-700">{c.workflowCount}</td>
                   <td className="px-4 py-3 text-gray-600">{formatDate(c.createdAt)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      onClick={() => setInviteFor(c)}
+                      className="text-xs font-medium text-purple-600 hover:text-purple-700"
+                    >
+                      Invite owner
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -135,6 +213,14 @@ export default function AdminCustomers() {
           </div>
         )}
       </div>
+
+      {inviteFor && (
+        <InviteOwnerModal
+          wabaId={inviteFor.wabaId}
+          businessName={inviteFor.businessName}
+          onClose={() => setInviteFor(null)}
+        />
+      )}
     </div>
   )
 }

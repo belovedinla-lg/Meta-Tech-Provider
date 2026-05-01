@@ -41,8 +41,12 @@ export default function LoginRedirect() {
       // Admins bypass onboarding entirely — mark as COMPLETED so the guard lets them through
       if (role === 'ADMIN') {
         localStorage.setItem('smartx_onboarding_status', 'COMPLETED')
+        navigate('/admin/customers')
+      } else {
+        // WABA_OWNER / WABA_AGENT are already-onboarded customers; mark COMPLETED so /flows is accessible
+        localStorage.setItem('smartx_onboarding_status', 'COMPLETED')
+        navigate('/flows')
       }
-      navigate('/flows')
     } catch (err) {
       const msg = err.response?.data?.message || err.response?.data || 'Login failed. Check credentials.'
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg))

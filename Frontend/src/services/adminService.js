@@ -28,4 +28,6 @@ api.interceptors.response.use(
 export const adminService = {
   listCustomers: (page = 0, size = 20) =>
     api.get(`/api/v1/admin/customers?page=${page}&size=${size}&sort=createdAt,desc`),
+  inviteOwner: (wabaId, email) =>
+    api.post(`/api/v1/admin/customers/${wabaId}/invite-owner`, { email }),
 }
