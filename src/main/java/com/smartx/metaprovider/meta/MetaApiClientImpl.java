@@ -68,7 +68,10 @@ public class MetaApiClientImpl implements MetaApiClient {
     @Override
     public void registerPhoneNumber(String phoneNumberId, String accessToken) {
         String url = graphUrl("/" + phoneNumberId + "/register");
-        Map<String, Object> body = Map.of("messaging_product", "whatsapp");
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "pin", appProperties.getMeta().getDefaultPhonePin()
+        );
         executeWithRetry("registerPhoneNumber", () -> {
             try {
                 restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);

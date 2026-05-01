@@ -27,9 +27,11 @@ public class Customer {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
     private CustomerStatus status = CustomerStatus.PENDING;
 
     @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
     private Instant createdAt = Instant.now();
 
     @UpdateTimestamp

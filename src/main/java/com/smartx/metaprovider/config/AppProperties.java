@@ -16,9 +16,11 @@ public class AppProperties {
     public static class Meta {
         private String appId;
         private String appSecret;
+        private String configId;
         private String graphApiVersion = "v19.0";
         private String webhookVerifyToken;
         private String webhookUrl;
+        private String defaultPhonePin = "000000";
     }
 
     @Data

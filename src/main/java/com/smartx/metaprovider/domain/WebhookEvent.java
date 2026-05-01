@@ -1,8 +1,9 @@
 package com.smartx.metaprovider.domain;
 
-import com.smartx.metaprovider.persistence.JsonbConverter;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.Map;
@@ -30,12 +31,13 @@ public class WebhookEvent {
     @Column(name = "phone_number_id")
     private String phoneNumberId;
 
-    @Convert(converter = JsonbConverter.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb", nullable = false)
     private Map<String, Object> payload;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "processing_status", nullable = false)
+    @Builder.Default
     private WebhookProcessingStatus processingStatus = WebhookProcessingStatus.RECEIVED;
 
     @Column(name = "routing_destination")
@@ -45,5 +47,6 @@ public class WebhookEvent {
     private Instant processedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
     private Instant createdAt = Instant.now();
 }

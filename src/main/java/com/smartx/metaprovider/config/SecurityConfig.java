@@ -31,10 +31,11 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(Arrays.asList(
-            "http://localhost:5173",  // Vite dev server (npm run dev)
-            "http://localhost:3000",  // Alternative dev port
-            "http://localhost:8080",  // Docker / production build
-            "http://localhost:8082"   // Backend itself (for same-origin requests)
+            "http://localhost:5173",   // Vite dev server (npm run dev)
+            "https://localhost:5173",  // Vite dev server with basic-ssl
+            "http://localhost:3000",   // Alternative dev port
+            "http://localhost:8080",   // Docker / production build
+            "http://localhost:8082"    // Backend itself (for same-origin requests)
         ));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("*"));

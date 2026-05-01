@@ -23,15 +23,24 @@ const useOnboardingStore = create((set, get) => ({
 
   /**
    * Stores the WABA identifiers received from the Meta message event.
-   * Persists wabaId to both localStorage keys for compatibility.
-   * @param {{ wabaId: string, phoneNumberId: string }} param0
+   * Meta sends `{ type: 'WA_EMBEDDED_SIGNUP', event: 'FINISH', data: { waba_id, phone_number_id } }`,
+   * sometimes as a JSON string. Only the FINISH event yields identifiers.
    */
-  storeMetaResponse: ({ wabaId, phoneNumberId }) => {
-    set({ wabaId, phoneNumberId })
-    if (wabaId) {
-      localStorage.setItem('smartx_waba_id', wabaId)
-      localStorage.setItem('wabaId', wabaId)
+  storeMetaResponse: (raw) => {
+    let payload = raw
+    if (typeof raw === 'string') {
+      try { payload = JSON.parse(raw) } catch { return }
     }
+    if (payload?.type !== 'WA_EMBEDDED_SIGNUP') return
+    if (payload.event && payload.event !== 'FINISH') return
+
+    const wabaId = payload.data?.waba_id ?? payload.data?.wabaId ?? payload.wabaId
+    const phoneNumberId = payload.data?.phone_number_id ?? payload.data?.phoneNumberId ?? payload.phoneNumberId
+    if (!wabaId || !phoneNumberId) return
+
+    set({ wabaId, phoneNumberId })
+    localStorage.setItem('smartx_waba_id', wabaId)
+    localStorage.setItem('wabaId', wabaId)
   },
 
   /**

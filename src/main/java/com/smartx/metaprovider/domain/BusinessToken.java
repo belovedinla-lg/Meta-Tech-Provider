@@ -25,12 +25,14 @@ public class BusinessToken {
     private String accessToken;
 
     @Column(name = "token_type", nullable = false)
+    @Builder.Default
     private String tokenType = "Bearer";
 
     @Column(name = "expires_at")
     private Instant expiresAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
     private Instant createdAt = Instant.now();
 
     @Override

@@ -30,7 +30,7 @@ public class OnboardingController {
     public ResponseEntity<Map<String, Object>> init() {
         return ResponseEntity.ok(Map.of(
                 "appId", appProperties.getMeta().getAppId(),
-                "configId", appProperties.getMeta().getAppId(),
+                "configId", appProperties.getMeta().getConfigId(),
                 "permissionScopes", List.of("whatsapp_business_management", "whatsapp_business_messaging")
         ));
     }

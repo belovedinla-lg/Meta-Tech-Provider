@@ -25,18 +25,21 @@ public class OnboardingRecord {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
     private OnboardingStatus status = OnboardingStatus.INITIATED;
 
     @Column(name = "error_detail", columnDefinition = "TEXT")
     private String errorDetail;
 
     @Column(name = "retry_count", nullable = false)
+    @Builder.Default
     private int retryCount = 0;
 
     @Column(name = "idempotency_key")
     private String idempotencyKey;
 
     @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
     private Instant createdAt = Instant.now();
 
     @UpdateTimestamp
