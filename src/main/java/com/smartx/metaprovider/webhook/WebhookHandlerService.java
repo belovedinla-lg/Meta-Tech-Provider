@@ -7,6 +7,7 @@ import com.smartx.metaprovider.domain.Customer;
 import com.smartx.metaprovider.domain.WebhookEvent;
 import com.smartx.metaprovider.domain.WebhookProcessingStatus;
 import com.smartx.metaprovider.flowengine.FlowEngine;
+import com.smartx.metaprovider.inbox.ConversationService;
 import com.smartx.metaprovider.repository.CustomerRepository;
 import com.smartx.metaprovider.repository.WebhookEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -24,12 +25,14 @@ import java.util.Map;
 public class WebhookHandlerService {
 
     private static final String ROUTING_FLOW_ENGINE = "FLOW_ENGINE";
+    private static final String ROUTING_INBOX = "INBOX";
     private static final String ROUTING_LOGGING = "LOGGING";
 
     private final WebhookEventRepository webhookEventRepository;
     private final CustomerRepository customerRepository;
     private final FlowEngine flowEngine;
     private final ObjectMapper objectMapper;
+    private final ConversationService conversationService;
 
     @Transactional
     public WebhookEvent persistAndAcknowledge(byte[] rawBody) {
@@ -75,9 +78,24 @@ public class WebhookHandlerService {
             }
 
             if ("messages".equals(eventType)) {
-                event.setRoutingDestination(ROUTING_FLOW_ENGINE);
-                webhookEventRepository.save(event);
-                flowEngine.process(event);
+                // Persist conversation + message rows for the agent inbox first.
+                var ingested = conversationService.ingestInboundMessages(event.getPayload());
+
+                // Only run the bot flow engine if at least one ingested conversation
+                // is still bot-handled (no human agent has taken over).
+                boolean anyBotHandled = ingested.isEmpty()
+                        || ingested.stream().anyMatch(i -> i.conversation().isBotHandling());
+                if (anyBotHandled) {
+                    event.setRoutingDestination(ROUTING_FLOW_ENGINE);
+                    webhookEventRepository.save(event);
+                    flowEngine.process(event);
+                } else {
+                    event.setRoutingDestination(ROUTING_INBOX);
+                    event.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
+                    event.setProcessedAt(Instant.now());
+                    webhookEventRepository.save(event);
+                    log.info("[WEBHOOK] eventType=messages wabaId={} routed to INBOX (no bot)", event.getWabaId());
+                }
             } else {
                 event.setRoutingDestination(ROUTING_LOGGING);
                 event.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
