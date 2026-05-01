@@ -6,6 +6,7 @@ import FlowBuilder from './pages/FlowBuilder'
 import LoginRedirect from './pages/LoginRedirect'
 import OnboardingDashboard from './pages/OnboardingDashboard'
 import OnboardingStatusPage from './pages/OnboardingStatusPage'
+import AdminCustomers from './pages/AdminCustomers'
 
 function NotFound() {
   return (
@@ -26,6 +27,7 @@ function App() {
         <Route element={<ProtectedRoute />}>
           <Route path="/onboarding" element={<OnboardingDashboard />} />
           <Route path="/onboarding/status" element={<OnboardingStatusPage />} />
+          <Route path="/admin/customers" element={<AdminCustomers />} />
           <Route element={<OnboardingGuard />}>
             <Route path="/flows" element={<WorkflowList />} />
             <Route path="/flows/new" element={<FlowBuilder />} />
