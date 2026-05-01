@@ -3,9 +3,11 @@ package com.smartx.metaprovider.security;
 import com.smartx.metaprovider.config.AppProperties;
 import com.smartx.metaprovider.domain.AppUser;
 import com.smartx.metaprovider.repository.AppUserRepository;
+import com.smartx.metaprovider.security.dto.ForgotPasswordRequest;
 import com.smartx.metaprovider.security.dto.LoginRequest;
 import com.smartx.metaprovider.security.dto.LoginResponse;
 import com.smartx.metaprovider.security.dto.MeResponse;
+import com.smartx.metaprovider.security.dto.ResetPasswordRequest;
 import com.smartx.metaprovider.security.dto.SetInitialPasswordRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +62,22 @@ public class AuthController {
             log.error("Login error: {}", e.getMessage(), e);
             throw e;
         }
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        // Always return 204 — never reveal whether the email is registered.
+        invitationService.requestPasswordReset(request.getEmail());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<LoginResponse> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        String hashed = passwordEncoder.encode(request.getPassword());
+        AppUser user = invitationService.consumePasswordResetToken(request.getToken(), hashed);
+        String role = user.getRole().name();
+        String token = jwtTokenProvider.generateToken(user.getEmail(), List.of(role), user.getWabaId());
+        return ResponseEntity.ok(new LoginResponse(token, user.getEmail(), role));
     }
 
     @PostMapping("/set-initial-password")

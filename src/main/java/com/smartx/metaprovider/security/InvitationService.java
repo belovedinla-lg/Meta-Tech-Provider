@@ -30,6 +30,7 @@ public class InvitationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final long FIRST_LOGIN_TTL_HOURS = 24;
+    private static final long PASSWORD_RESET_TTL_HOURS = 1;
 
     private final AppUserRepository appUserRepository;
     private final CustomerRepository customerRepository;
@@ -76,6 +77,58 @@ public class InvitationService {
                 + "/onboarding/set-password?token=" + rawToken;
         boolean emailSent = emailService.sendInviteEmail(email, inviteLink);
         return new InvitationResult(inviteLink, emailSent);
+    }
+
+    /**
+     * Best-effort password reset request. Always silent on whether the email is registered
+     * (security: don't leak which emails have accounts). If the email matches an active user
+     * with a password set, a PASSWORD_RESET token is created and an email is sent.
+     */
+    @Transactional
+    public void requestPasswordReset(String email) {
+        appUserRepository.findByEmail(email.toLowerCase()).ifPresent(user -> {
+            if (!user.isActive() || user.getPasswordHash() == null) return;
+
+            String rawToken = generateRawToken();
+            PasswordResetToken token = PasswordResetToken.builder()
+                    .user(user)
+                    .tokenHash(sha256(rawToken))
+                    .type(PasswordResetTokenType.PASSWORD_RESET)
+                    .expiresAt(Instant.now().plus(PASSWORD_RESET_TTL_HOURS, ChronoUnit.HOURS))
+                    .build();
+            tokenRepository.save(token);
+
+            String resetLink = appProperties.getFrontend().getBaseUrl()
+                    + "/reset-password?token=" + rawToken;
+            emailService.sendPasswordResetEmail(user.getEmail(), resetLink);
+        });
+    }
+
+    /**
+     * Consumes a PASSWORD_RESET token: rotates the user's password, marks token used.
+     */
+    @Transactional
+    public AppUser consumePasswordResetToken(String rawToken, String hashedPassword) {
+        PasswordResetToken token = tokenRepository.findByTokenHash(sha256(rawToken))
+                .orElseThrow(() -> new IllegalArgumentException("Invalid or expired reset link"));
+        if (token.getType() != PasswordResetTokenType.PASSWORD_RESET) {
+            throw new IllegalArgumentException("Token is not a password-reset token");
+        }
+        if (token.getUsedAt() != null) {
+            throw new IllegalArgumentException("Reset link already used");
+        }
+        if (token.getExpiresAt().isBefore(Instant.now())) {
+            throw new IllegalArgumentException("Reset link has expired");
+        }
+
+        AppUser user = token.getUser();
+        user.setPasswordHash(hashedPassword);
+        appUserRepository.save(user);
+
+        token.setUsedAt(Instant.now());
+        tokenRepository.save(token);
+
+        return user;
     }
 
     /**

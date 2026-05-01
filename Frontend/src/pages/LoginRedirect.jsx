@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8081'
@@ -187,6 +187,12 @@ export default function LoginRedirect() {
                 <><svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" /></svg>Signing in…</>
               ) : 'Sign In'}
             </button>
+
+            <div className="text-center pt-1">
+              <Link to="/forgot-password" className="text-xs text-purple-600 hover:text-purple-700 font-medium">
+                Forgot password?
+              </Link>
+            </div>
           </form>
 
           <div className="mt-6 pt-5 border-t border-gray-100 text-center">

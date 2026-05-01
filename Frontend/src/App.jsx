@@ -8,6 +8,8 @@ import OnboardingDashboard from './pages/OnboardingDashboard'
 import OnboardingStatusPage from './pages/OnboardingStatusPage'
 import AdminCustomers from './pages/AdminCustomers'
 import SetPasswordPage from './pages/SetPasswordPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 
 function NotFound() {
   return (
@@ -26,6 +28,8 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginRedirect />} />
         <Route path="/onboarding/set-password" element={<SetPasswordPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="/onboarding" element={<OnboardingDashboard />} />
           <Route path="/onboarding/status" element={<OnboardingStatusPage />} />

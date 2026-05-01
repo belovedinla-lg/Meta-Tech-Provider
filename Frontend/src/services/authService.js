@@ -17,5 +17,9 @@ api.interceptors.request.use((config) => {
 export const authService = {
   setInitialPassword: (token, password, displayName) =>
     api.post('/api/v1/auth/set-initial-password', { token, password, displayName }),
+  forgotPassword: (email) =>
+    api.post('/api/v1/auth/forgot-password', { email }),
+  resetPassword: (token, password) =>
+    api.post('/api/v1/auth/reset-password', { token, password }),
   me: () => api.get('/api/v1/auth/me'),
 }
