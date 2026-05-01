@@ -108,6 +108,13 @@ public class OnboardingService {
             updateStatus(record, OnboardingStatus.TOKEN_EXCHANGED, null);
             logEvent(wabaId, "TOKEN_EXCHANGE_SUCCEEDED", EventOutcome.SUCCESS, null);
 
+            // Best-effort: capture FB email so admin invite UI can pre-fill it later.
+            String fbEmail = metaApiClient.fetchUserEmail(tokenDto.getAccessToken());
+            if (fbEmail != null) {
+                record.getCustomer().setFbEmail(fbEmail);
+                customerRepository.save(record.getCustomer());
+            }
+
             // Step 2: Phone registration
             logEvent(wabaId, "PHONE_REGISTRATION_ATTEMPTED", EventOutcome.SUCCESS, null);
             try {

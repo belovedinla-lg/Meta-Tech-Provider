@@ -18,7 +18,7 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID> {
 
     @Query("""
             SELECT new com.smartx.metaprovider.admin.dto.CustomerSummaryDto(
-                c.businessName, c.wabaId, c.phoneNumberId, c.status, c.createdAt,
+                c.businessName, c.wabaId, c.phoneNumberId, c.fbEmail, c.status, c.createdAt,
                 (SELECT COUNT(w) FROM Workflow w WHERE w.wabaId = c.wabaId)
             )
             FROM Customer c

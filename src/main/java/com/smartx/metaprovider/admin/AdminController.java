@@ -32,7 +32,8 @@ public class AdminController {
     public ResponseEntity<InviteOwnerResponse> inviteOwner(
             @PathVariable String wabaId,
             @Valid @RequestBody InviteOwnerRequest request) {
-        String inviteLink = invitationService.createOwnerInvitation(wabaId, request.getEmail());
-        return ResponseEntity.ok(new InviteOwnerResponse(request.getEmail(), inviteLink));
+        var result = invitationService.createOwnerInvitation(wabaId, request.getEmail());
+        return ResponseEntity.ok(new InviteOwnerResponse(
+                request.getEmail(), result.inviteLink(), result.emailSent()));
     }
 }

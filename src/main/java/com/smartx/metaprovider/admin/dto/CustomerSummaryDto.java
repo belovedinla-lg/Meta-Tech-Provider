@@ -12,6 +12,7 @@ public class CustomerSummaryDto {
     private String businessName;
     private String wabaId;
     private String phoneNumberId;
+    private String fbEmail;
     private CustomerStatus status;
     private Instant createdAt;
     private Long workflowCount;

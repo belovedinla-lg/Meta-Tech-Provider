@@ -25,6 +25,9 @@ public class Customer {
     @Column(name = "phone_number_id")
     private String phoneNumberId;
 
+    @Column(name = "fb_email")
+    private String fbEmail;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

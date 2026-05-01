@@ -6,12 +6,12 @@ import com.smartx.metaprovider.domain.PasswordResetToken;
 import com.smartx.metaprovider.domain.PasswordResetTokenType;
 import com.smartx.metaprovider.domain.UserRole;
 import com.smartx.metaprovider.onboarding.exception.ResourceNotFoundException;
+import com.smartx.metaprovider.config.AppProperties;
 import com.smartx.metaprovider.repository.AppUserRepository;
 import com.smartx.metaprovider.repository.CustomerRepository;
 import com.smartx.metaprovider.repository.PasswordResetTokenRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,16 +34,18 @@ public class InvitationService {
     private final AppUserRepository appUserRepository;
     private final CustomerRepository customerRepository;
     private final PasswordResetTokenRepository tokenRepository;
+    private final EmailService emailService;
+    private final AppProperties appProperties;
 
-    @Value("${app.frontend.base-url:https://localhost:5173}")
-    private String frontendBaseUrl;
+    public record InvitationResult(String inviteLink, boolean emailSent) {}
 
     /**
-     * Creates an inactive WABA_OWNER user and a FIRST_LOGIN token, returning
-     * the (raw, unhashed) invitation link the admin can deliver to the customer.
+     * Creates an inactive WABA_OWNER user and a FIRST_LOGIN token, attempts to email
+     * the invite link, and returns both the link (for admin fallback) and whether email
+     * delivery succeeded.
      */
     @Transactional
-    public String createOwnerInvitation(String wabaId, String email) {
+    public InvitationResult createOwnerInvitation(String wabaId, String email) {
         Customer customer = customerRepository.findByWabaId(wabaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found for wabaId=" + wabaId));
 
@@ -70,7 +72,10 @@ public class InvitationService {
                 .build();
         tokenRepository.save(token);
 
-        return frontendBaseUrl + "/onboarding/set-password?token=" + rawToken;
+        String inviteLink = appProperties.getFrontend().getBaseUrl()
+                + "/onboarding/set-password?token=" + rawToken;
+        boolean emailSent = emailService.sendInviteEmail(email, inviteLink);
+        return new InvitationResult(inviteLink, emailSent);
     }
 
     /**

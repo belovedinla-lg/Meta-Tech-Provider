@@ -32,4 +32,10 @@ public interface MetaApiClient {
      * Send an approved template message via WhatsApp Cloud API.
      */
     MessageResponse sendTemplateMessage(String phoneNumberId, String to, TemplateConfig template, String accessToken);
+
+    /**
+     * Best-effort fetch of the email of the user whose token this is. Returns null
+     * if the token doesn't have email scope or the call fails — never throws.
+     */
+    String fetchUserEmail(String accessToken);
 }

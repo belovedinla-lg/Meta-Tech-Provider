@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { adminService } from '../services/adminService'
 
-function InviteOwnerModal({ wabaId, businessName, onClose, onInvited }) {
-  const [email, setEmail] = useState('')
+function InviteOwnerModal({ wabaId, businessName, prefillEmail, onClose, onInvited }) {
+  const [email, setEmail] = useState(prefillEmail ?? '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [inviteLink, setInviteLink] = useState('')
+  const [emailSent, setEmailSent] = useState(false)
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -15,6 +16,7 @@ function InviteOwnerModal({ wabaId, businessName, onClose, onInvited }) {
     try {
       const res = await adminService.inviteOwner(wabaId, email)
       setInviteLink(res.data.inviteLink)
+      setEmailSent(Boolean(res.data.emailSent))
       onInvited?.()
     } catch (err) {
       setError(err.response?.data?.message || err.response?.data || 'Failed to send invite')
@@ -53,8 +55,10 @@ function InviteOwnerModal({ wabaId, businessName, onClose, onInvited }) {
           </form>
         ) : (
           <div className="space-y-3">
-            <div className="bg-green-50 border border-green-200 rounded-md px-3 py-2 text-sm text-green-700">
-              Invitation created. Share this link with the customer (email delivery coming soon):
+            <div className={`border rounded-md px-3 py-2 text-sm ${emailSent ? 'bg-green-50 border-green-200 text-green-700' : 'bg-yellow-50 border-yellow-200 text-yellow-800'}`}>
+              {emailSent
+                ? `Invitation sent to ${email}.`
+                : 'Invitation created. SendGrid not configured — share this link manually:'}
             </div>
             <div className="bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-xs text-gray-700 font-mono break-all">
               {inviteLink}
@@ -218,6 +222,7 @@ export default function AdminCustomers() {
         <InviteOwnerModal
           wabaId={inviteFor.wabaId}
           businessName={inviteFor.businessName}
+          prefillEmail={inviteFor.fbEmail}
           onClose={() => setInviteFor(null)}
         />
       )}

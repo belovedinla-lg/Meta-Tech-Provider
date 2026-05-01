@@ -142,6 +142,24 @@ public class MetaApiClientImpl implements MetaApiClient {
         }, true);
     }
 
+    @Override
+    public String fetchUserEmail(String accessToken) {
+        String url = graphUrl("/me?fields=email");
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(accessToken);
+            ResponseEntity<String> response = restTemplate.exchange(
+                    url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            String email = node.path("email").asText(null);
+            log.info("[META_API] operation=fetchUserEmail status={} ", email != null ? "FOUND" : "ABSENT");
+            return (email == null || email.isBlank()) ? null : email;
+        } catch (Exception e) {
+            log.info("[META_API] operation=fetchUserEmail status=SKIPPED reason={}", e.getMessage());
+            return null;
+        }
+    }
+
     private HttpEntity<String> buildJsonRequest(Object body, String accessToken) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

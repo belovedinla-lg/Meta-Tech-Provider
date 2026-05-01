@@ -11,6 +11,8 @@ public class AppProperties {
     private Security security = new Security();
     private Encryption encryption = new Encryption();
     private Features features = new Features();
+    private Email email = new Email();
+    private Frontend frontend = new Frontend();
 
     @Data
     public static class Meta {
@@ -40,5 +42,17 @@ public class AppProperties {
     public static class Features {
         private boolean embeddedSignupEnabled = true;
         private boolean flowBuilderEnabled = true;
+    }
+
+    @Data
+    public static class Email {
+        private String sendgridApiKey;
+        private String fromAddress = "no-reply@smartxtech.co";
+        private String fromName = "SmartX";
+    }
+
+    @Data
+    public static class Frontend {
+        private String baseUrl = "https://localhost:5173";
     }
 }

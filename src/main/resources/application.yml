@@ -45,6 +45,12 @@ app:
   features:
     embedded-signup-enabled: ${FEATURE_EMBEDDED_SIGNUP:true}
     flow-builder-enabled: ${FEATURE_FLOW_BUILDER:true}
+  email:
+    sendgrid-api-key: ${SENDGRID_API_KEY:}
+    from-address: ${MAIL_FROM_ADDRESS:no-reply@smartxtech.co}
+    from-name: ${MAIL_FROM_NAME:SmartX}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:https://localhost:5173}
 
 logging:
   level:

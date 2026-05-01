@@ -7,6 +7,8 @@ import lombok.Data;
 @AllArgsConstructor
 public class InviteOwnerResponse {
     private String email;
-    /** Pre-email v1c, the link is returned directly so admin can share it manually. */
+    /** Always returned so admin can share manually if email delivery failed. */
     private String inviteLink;
+    /** True if SendGrid accepted the email. False = SendGrid not configured or rejected. */
+    private boolean emailSent;
 }
