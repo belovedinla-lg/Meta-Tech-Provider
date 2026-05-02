@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import useWorkflowStore from '../store/workflowStore'
+import ApiRequestTester from './ApiRequestTester'
 
 // ─── Field definitions per node type ─────────────────────────────────────────
 const FIELD_CONFIGS = {
@@ -403,6 +404,11 @@ export default function NodeConfigPanel() {
 
         {/* Dynamic fields */}
         {fields.map((field) => renderField(field))}
+
+        {/* API Request: live test with response preview */}
+        {nodeType === 'apiRequest' && (
+          <ApiRequestTester config={config} responseVar={config.responseVariable} />
+        )}
 
         {/* Condition hint */}
         {nodeType === 'condition' && (

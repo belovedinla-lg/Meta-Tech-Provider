@@ -150,7 +150,8 @@ class FlowEngineTest {
     }
 
     private FlowRunContext stubContext(Conversation conv) {
-        return new FlowRunContext(WebhookEvent.builder().build(), conv, "9999999999", "tok", new HashMap<>());
+        return new FlowRunContext(WebhookEvent.builder().build(), conv, "9999999999", "tok",
+                new HashMap<>(), new ObjectMapper());
     }
 
     private List<Workflow> buildWorkflows(String wabaId, int count, boolean active) {

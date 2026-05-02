@@ -1,6 +1,5 @@
 package com.smartx.metaprovider.flowengine;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartx.metaprovider.domain.Message;
@@ -18,14 +17,7 @@ import com.smartx.metaprovider.repository.CustomerRepository;
 import com.smartx.metaprovider.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpStatusCodeException;
-import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
 import java.util.Map;
@@ -45,8 +37,8 @@ public class ActionExecutor {
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final InboxEventPublisher inboxEventPublisher;
+    private final ApiRequestRunner apiRequestRunner;
     private final ObjectMapper objectMapper;
-    private final RestTemplate apiRestTemplate = new RestTemplate();
 
     /**
      * Build a per-step context for a webhook event. The flow engine uses this when
@@ -167,70 +159,18 @@ public class ActionExecutor {
      * author can branch on them later.
      */
     private void executeApiRequest(Map<String, Object> action, FlowRunContext ctx) {
-        String method = ((String) action.getOrDefault("method", "GET")).toUpperCase();
+        String method = (String) action.getOrDefault("method", "GET");
         String url = ctx.resolve((String) action.get("url"));
+        String headersJson = ctx.resolve((String) action.get("headers"));
+        String body = ctx.resolve((String) action.get("body"));
         String responseVar = (String) action.get("responseVariable");
 
-        if (url == null || url.isBlank()) {
-            log.warn("[FLOW_ENGINE] apiRequest skipped: no url");
-            return;
-        }
+        ApiRequestRunner.Result result = apiRequestRunner.run(method, url, headersJson, body);
+        log.info("[FLOW_ENGINE] apiRequest {} {} → {} ({}ms)",
+                method, url, result.statusCode(), result.durationMs());
 
-        HttpHeaders headers = new HttpHeaders();
-        Object headersConfig = action.get("headers");
-        if (headersConfig instanceof String headersStr && !headersStr.isBlank()) {
-            try {
-                Map<String, Object> parsed = objectMapper.readValue(
-                        ctx.resolve(headersStr), new TypeReference<>() {});
-                parsed.forEach((k, v) -> headers.add(k, String.valueOf(v)));
-            } catch (Exception e) {
-                log.warn("[FLOW_ENGINE] apiRequest headers JSON invalid: {}", e.getMessage());
-            }
-        }
-
-        String body = null;
-        Object bodyConfig = action.get("body");
-        if (bodyConfig instanceof String bodyStr && !bodyStr.isBlank()) {
-            body = ctx.resolve(bodyStr);
-            if (headers.getContentType() == null) {
-                headers.setContentType(MediaType.APPLICATION_JSON);
-            }
-        }
-
-        try {
-            ResponseEntity<String> response = apiRestTemplate.exchange(
-                    url, HttpMethod.valueOf(method), new HttpEntity<>(body, headers), String.class);
-            Object parsed = parseJsonOrRaw(response.getBody());
-            log.info("[FLOW_ENGINE] apiRequest {} {} → {}", method, url, response.getStatusCode());
-            if (responseVar != null && !responseVar.isBlank()) {
-                ctx.capturedVars().put(responseVar, parsed);
-            }
-        } catch (HttpStatusCodeException e) {
-            log.warn("[FLOW_ENGINE] apiRequest {} {} → {}", method, url, e.getStatusCode());
-            if (responseVar != null && !responseVar.isBlank()) {
-                Map<String, Object> err = new java.util.HashMap<>();
-                err.put("error", true);
-                err.put("status", e.getStatusCode().value());
-                err.put("body", parseJsonOrRaw(e.getResponseBodyAsString()));
-                ctx.capturedVars().put(responseVar, err);
-            }
-        } catch (Exception e) {
-            log.warn("[FLOW_ENGINE] apiRequest {} {} failed: {}", method, url, e.getMessage());
-            if (responseVar != null && !responseVar.isBlank()) {
-                Map<String, Object> err = new java.util.HashMap<>();
-                err.put("error", true);
-                err.put("message", e.getMessage());
-                ctx.capturedVars().put(responseVar, err);
-            }
-        }
-    }
-
-    private Object parseJsonOrRaw(String body) {
-        if (body == null) return null;
-        try {
-            return objectMapper.readValue(body, Object.class);
-        } catch (Exception e) {
-            return body;
+        if (responseVar != null && !responseVar.isBlank()) {
+            ctx.capturedVars().put(responseVar, apiRequestRunner.toCapturedValue(result));
         }
     }
 
