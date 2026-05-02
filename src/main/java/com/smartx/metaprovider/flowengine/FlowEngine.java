@@ -96,45 +96,69 @@ public class FlowEngine {
         run.setAwaitingVarName(null);
         run.setStatus(FlowRunStatus.RUNNING);
         run.setLastStepAt(Instant.now());
-        run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
+
+        // Advance past the askQuestion step. In graph mode that means following its
+        // nextId pointer; in linear mode just bump the index.
+        List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
+        if (isGraph(actions) && run.getCurrentNodeId() != null) {
+            Map<String, Object> action = findById(actions, run.getCurrentNodeId());
+            String nextId = action == null ? null : (String) action.get("nextId");
+            run.setCurrentNodeId(nextId);
+        } else {
+            run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
+        }
         flowRunRepository.save(run);
 
-        log.info("[FLOW_ENGINE] Resuming flowRunId={} step={} capturedVars={}",
-                run.getId(), run.getCurrentStepIndex(), run.getCapturedVars().keySet());
+        log.info("[FLOW_ENGINE] Resuming flowRunId={} capturedVars={}",
+                run.getId(), run.getCapturedVars().keySet());
         runFromCurrentStep(run, event);
     }
 
     private void startNewRun(Conversation conv, Workflow workflow, WebhookEvent event) {
-        // Abandon any existing run on this conversation so the unique partial index doesn't reject the insert.
         flowRunRepository.findActiveByConversationId(conv.getId()).ifPresent(old -> {
             old.setStatus(FlowRunStatus.ABANDONED);
             flowRunRepository.save(old);
         });
 
-        FlowRun run = FlowRun.builder()
+        List<Map<String, Object>> actions = nullSafe(workflow.getActions());
+        FlowRun.FlowRunBuilder b = FlowRun.builder()
                 .conversation(conv)
                 .workflow(workflow)
                 .currentStepIndex(0)
                 .capturedVars(new HashMap<>())
                 .status(FlowRunStatus.RUNNING)
                 .lastStepAt(Instant.now())
-                .expiresAt(Instant.now().plus(FLOW_RUN_TTL_HOURS, ChronoUnit.HOURS))
-                .build();
+                .expiresAt(Instant.now().plus(FLOW_RUN_TTL_HOURS, ChronoUnit.HOURS));
+        if (isGraph(actions)) {
+            b.currentNodeId((String) actions.get(0).get("id"));
+        }
+        FlowRun run = b.build();
         flowRunRepository.save(run);
 
         log.info("[FLOW_ENGINE] Starting flowRunId={} workflowId={}", run.getId(), workflow.getId());
         runFromCurrentStep(run, event);
     }
 
-    /** Execute steps starting from {@code run.currentStepIndex} until pause or end. */
+    /** Drive the run from its current position until pause, completion, or a dead end. */
     private void runFromCurrentStep(FlowRun run, WebhookEvent event) {
-        List<Map<String, Object>> actions = run.getWorkflow().getActions();
-        if (actions == null) actions = List.of();
-
+        List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
         FlowRunContext ctx = actionExecutor.newContext(event, run.getConversation(), run.getCapturedVars());
+        boolean graphMode = isGraph(actions);
 
-        while (run.getCurrentStepIndex() < actions.size()) {
-            Map<String, Object> action = actions.get(run.getCurrentStepIndex());
+        // Cycle guard so a misconfigured loop can't spin forever.
+        int safety = 100;
+
+        while (safety-- > 0) {
+            Map<String, Object> action;
+            if (graphMode) {
+                if (run.getCurrentNodeId() == null) break;
+                action = findById(actions, run.getCurrentNodeId());
+                if (action == null) break;
+            } else {
+                if (run.getCurrentStepIndex() >= actions.size()) break;
+                action = actions.get(run.getCurrentStepIndex());
+            }
+
             ActionResult result = actionExecutor.executeSingle(run.getWorkflow().getId(), action, ctx);
 
             if (result == ActionResult.PAUSE) {
@@ -143,17 +167,42 @@ public class FlowEngine {
                 run.setAwaitingVarName(varName);
                 run.setLastStepAt(Instant.now());
                 flowRunRepository.save(run);
-                log.info("[FLOW_ENGINE] Pausing flowRunId={} at step={} awaitingVar={}",
-                        run.getId(), run.getCurrentStepIndex(), varName);
+                log.info("[FLOW_ENGINE] Pausing flowRunId={} awaitingVar={}", run.getId(), varName);
                 return;
             }
-            run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
+
+            // Advance the cursor.
+            if (graphMode) {
+                String nextId = switch (result) {
+                    case BRANCH_TRUE  -> (String) action.get("nextTrueId");
+                    case BRANCH_FALSE -> (String) action.get("nextFalseId");
+                    default           -> (String) action.get("nextId");
+                };
+                run.setCurrentNodeId(nextId);
+            } else {
+                run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
+            }
             run.setLastStepAt(Instant.now());
         }
 
         run.setStatus(FlowRunStatus.COMPLETED);
         flowRunRepository.save(run);
         log.info("[FLOW_ENGINE] Completed flowRunId={}", run.getId());
+    }
+
+    private static boolean isGraph(List<Map<String, Object>> actions) {
+        return !actions.isEmpty() && actions.get(0).get("id") != null;
+    }
+
+    private static Map<String, Object> findById(List<Map<String, Object>> actions, String id) {
+        for (Map<String, Object> a : actions) {
+            if (id.equals(a.get("id"))) return a;
+        }
+        return null;
+    }
+
+    private static List<Map<String, Object>> nullSafe(List<Map<String, Object>> in) {
+        return in == null ? List.of() : in;
     }
 
     private void finalize(WebhookEvent event) {

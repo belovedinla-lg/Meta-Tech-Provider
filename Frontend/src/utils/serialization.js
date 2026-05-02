@@ -21,60 +21,67 @@ const TRIGGER_TYPE_MAP = {
 
 /**
  * Serialize the React Flow canvas into a WorkflowRequest payload.
- * Action nodes are stored with their frontend nodeType so the canvas
- * can be perfectly restored on load.
+ *
+ * Each action carries its node id and next-pointers (`nextId`, or
+ * `nextTrueId`/`nextFalseId` for condition nodes) so the backend can
+ * traverse branches at runtime. The first action in the array is
+ * always the one connected to the trigger.
  */
 export function serializeCanvas(nodes, edges, wabaId, name, isActive) {
-  // Find trigger node
   const triggerNode = nodes.find(isTriggerNode)
   const triggerNodeType = triggerNode?.data?.nodeType ?? 'webhookTrigger'
   const triggerType = TRIGGER_TYPE_MAP[triggerNodeType] ?? 'KEYWORD_MATCH'
 
-  // Build triggerConfig
   const triggerConfig = {}
   const tc = triggerNode?.data?.config ?? {}
   if (tc.keyword) triggerConfig.keyword = tc.keyword
   if (tc.triggerType) triggerConfig.triggerType = tc.triggerType
 
-  // Build adjacency list
+  // Adjacency by source node — each entry { target, handle? }.
   const adj = new Map()
   for (const edge of edges) {
     if (!adj.has(edge.source)) adj.set(edge.source, [])
-    adj.get(edge.source).push(edge.target)
+    adj.get(edge.source).push({ target: edge.target, handle: edge.sourceHandle })
   }
 
-  // DFS from trigger to collect action nodes in order
-  const visited = new Set()
-  const actionNodes = []
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]))
+  const actionNodes = nodes.filter((n) => !isTriggerNode(n))
 
-  function dfs(nodeId) {
-    if (visited.has(nodeId)) return
-    visited.add(nodeId)
-    const node = nodeMap.get(nodeId)
-    if (node && !isTriggerNode(node)) {
-      actionNodes.push(node)
-    }
-    for (const nb of adj.get(nodeId) ?? []) dfs(nb)
-  }
-
-  if (triggerNode) dfs(triggerNode.id)
-
-  // Map each action node to a backend action object
-  // Store the frontend nodeType so we can restore the exact node on load
   const actions = actionNodes.map((node) => {
     const nt = node.data?.nodeType ?? node.type
     const config = node.data?.config ?? {}
-    return {
-      type: nt,           // stored as-is — backend now accepts all types
+    const action = {
+      id: node.id,
+      type: nt,
       label: node.data?.label ?? nt,
-      ...config,          // spread all config fields
+      ...config,
     }
+    const outgoing = adj.get(node.id) ?? []
+    if (nt === 'condition') {
+      const trueEdge = outgoing.find((o) => o.handle === 'true')
+      const falseEdge = outgoing.find((o) => o.handle === 'false')
+      action.nextTrueId = trueEdge?.target ?? null
+      action.nextFalseId = falseEdge?.target ?? null
+    } else {
+      action.nextId = outgoing[0]?.target ?? null
+    }
+    return action
   })
 
-  // Backend requires at least one action
+  // Move the action connected to the trigger to index 0 so the engine has a clear start.
+  if (triggerNode) {
+    const triggerOutgoing = adj.get(triggerNode.id) ?? []
+    const firstActionId = triggerOutgoing[0]?.target
+    if (firstActionId) {
+      const idx = actions.findIndex((a) => a.id === firstActionId)
+      if (idx > 0) {
+        const [first] = actions.splice(idx, 1)
+        actions.unshift(first)
+      }
+    }
+  }
+
   if (actions.length === 0) {
-    actions.push({ type: 'textMessage', label: 'Text Message', messageContent: 'Hello!' })
+    actions.push({ id: 'auto-1', type: 'textMessage', label: 'Text Message', messageContent: 'Hello!' })
   }
 
   return { wabaId, name, triggerType, triggerConfig, actions, isActive }
@@ -82,18 +89,24 @@ export function serializeCanvas(nodes, edges, wabaId, name, isActive) {
 
 /**
  * Deserialize a backend WorkflowResponse back into React Flow nodes + edges.
- * Restores the exact frontend node types that were saved.
+ *
+ * Two formats supported:
+ *  - Graph: each action has `id` plus `nextId` (or `nextTrueId`/`nextFalseId`
+ *    for condition). Edges are reconstructed from these pointers.
+ *  - Legacy linear: no ids — chain actions in array order.
  */
 export function deserializeWorkflow(workflow) {
   const { triggerType, triggerConfig = {}, actions = [] } = workflow
 
+  const isGraph = actions.length > 0 && !!actions[0].id
+
   const nodes = []
   const edges = []
 
-  // Create trigger node
-  const startId = uuidv4()
+  // Trigger node always gets a fresh id.
+  const triggerId = uuidv4()
   nodes.push({
-    id: startId,
+    id: triggerId,
     type: 'webhookTriggerNode',
     position: { x: 300, y: 80 },
     data: {
@@ -105,31 +118,82 @@ export function deserializeWorkflow(workflow) {
     },
   })
 
-  // Create action nodes — restore exact frontend nodeType
-  const nodeIds = [startId]
-  const HORIZONTAL_SPACING = 280
-  const START_X = 300
+  if (!isGraph) {
+    // ── Legacy: chain actions in array order ──
+    const nodeIds = [triggerId]
+    const HORIZONTAL_SPACING = 280
+    const START_X = 300
+    for (let i = 0; i < actions.length; i++) {
+      const action = actions[i]
+      const nodeId = uuidv4()
+      nodeIds.push(nodeId)
+      const nt = action.type ?? 'textMessage'
+      const reg = NODE_TYPE_REGISTRY[nt]
+      const { type: _t, label: _l, ...config } = action
+      nodes.push({
+        id: nodeId,
+        type: reg?.component ?? 'textMessageNode',
+        position: { x: START_X + (i + 1) * HORIZONTAL_SPACING, y: 80 },
+        data: {
+          label: action.label || reg?.label || nt,
+          nodeType: nt,
+          config,
+          isConfigured: true,
+          isTrigger: false,
+        },
+      })
+    }
+    for (let i = 0; i < nodeIds.length - 1; i++) {
+      edges.push(buildEdge(nodeIds[i], nodeIds[i + 1]))
+    }
+    return { nodes, edges }
+  }
 
-  for (let i = 0; i < actions.length; i++) {
-    const action = actions[i]
-    const nodeId = uuidv4()
-    nodeIds.push(nodeId)
+  // ── Graph format: rebuild from id + next pointers ──
+  // Use the saved node id directly (avoids id rewriting and lookup churn).
+  // Layout: simple BFS from trigger placing each rank in a column.
+  const idIndex = new Map(actions.map((a, i) => [a.id, i]))
+  const COL = 280
+  const ROW = 160
 
-    // action.type is the frontend nodeType (e.g. "textMessage", "condition")
+  // Trigger → first action
+  if (actions[0]) {
+    edges.push(buildEdge(triggerId, actions[0].id))
+  }
+
+  // Place nodes via BFS; column = depth, row = sibling index.
+  const depth = new Map()
+  const queue = [{ id: actions[0]?.id, d: 0 }]
+  depth.set(actions[0]?.id, 0)
+  while (queue.length) {
+    const { id, d } = queue.shift()
+    if (!id) continue
+    const a = actions[idIndex.get(id)]
+    if (!a) continue
+    const targets = a.type === 'condition'
+      ? [a.nextTrueId, a.nextFalseId]
+      : [a.nextId]
+    for (const t of targets) {
+      if (t && !depth.has(t)) {
+        depth.set(t, d + 1)
+        queue.push({ id: t, d: d + 1 })
+      }
+    }
+  }
+  const rowsByDepth = new Map()
+  for (const action of actions) {
+    const d = depth.get(action.id) ?? 0
+    rowsByDepth.set(d, (rowsByDepth.get(d) ?? 0) + 1)
+    const row = rowsByDepth.get(d) - 1
     const nt = action.type ?? 'textMessage'
-    const registryEntry = NODE_TYPE_REGISTRY[nt]
-    const componentType = registryEntry?.component ?? 'textMessageNode'
-    const label = action.label || registryEntry?.label || nt
-
-    // Reconstruct config from action fields (exclude type and label)
-    const { type: _t, label: _l, ...config } = action
-
+    const reg = NODE_TYPE_REGISTRY[nt]
+    const { type: _t, label: _l, id: _i, nextId: _n, nextTrueId: _nt, nextFalseId: _nf, ...config } = action
     nodes.push({
-      id: nodeId,
-      type: componentType,
-      position: { x: START_X + (i + 1) * HORIZONTAL_SPACING, y: 80 },
+      id: action.id,
+      type: reg?.component ?? 'textMessageNode',
+      position: { x: 300 + (d + 1) * COL, y: 80 + row * ROW },
       data: {
-        label,
+        label: action.label || reg?.label || nt,
         nodeType: nt,
         config,
         isConfigured: true,
@@ -138,18 +202,28 @@ export function deserializeWorkflow(workflow) {
     })
   }
 
-  // Linear chain edges
-  for (let i = 0; i < nodeIds.length - 1; i++) {
-    edges.push({
-      id: `edge-${nodeIds[i]}-${nodeIds[i + 1]}`,
-      source: nodeIds[i],
-      target: nodeIds[i + 1],
-      type: 'smoothstep',
-      animated: true,
-      style: { stroke: '#9CA3AF', strokeWidth: 2 },
-      markerEnd: { type: 'arrowclosed', color: '#6B7280' },
-    })
+  for (const a of actions) {
+    if (a.type === 'condition') {
+      if (a.nextTrueId) edges.push(buildEdge(a.id, a.nextTrueId, 'true'))
+      if (a.nextFalseId) edges.push(buildEdge(a.id, a.nextFalseId, 'false'))
+    } else if (a.nextId) {
+      edges.push(buildEdge(a.id, a.nextId))
+    }
   }
 
   return { nodes, edges }
+}
+
+function buildEdge(source, target, sourceHandle) {
+  const edge = {
+    id: `edge-${source}-${target}-${sourceHandle ?? 'default'}`,
+    source,
+    target,
+    type: 'smoothstep',
+    animated: true,
+    style: { stroke: '#9CA3AF', strokeWidth: 2 },
+    markerEnd: { type: 'arrowclosed', color: '#6B7280' },
+  }
+  if (sourceHandle) edge.sourceHandle = sourceHandle
+  return edge
 }

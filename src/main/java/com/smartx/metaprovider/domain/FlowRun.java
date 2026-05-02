@@ -32,6 +32,9 @@ public class FlowRun {
     @Builder.Default
     private int currentStepIndex = 0;
 
+    @Column(name = "current_node_id")
+    private String currentNodeId;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "captured_vars", columnDefinition = "jsonb", nullable = false)
     @Builder.Default

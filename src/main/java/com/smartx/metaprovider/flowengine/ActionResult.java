@@ -1,8 +1,15 @@
 package com.smartx.metaprovider.flowengine;
 
-/** Outcome of executing a single action. PAUSE means the engine should suspend
- *  the run after this step (e.g. askQuestion is awaiting an answer). */
+/**
+ * Outcome of a single action.
+ *  CONTINUE     - move on to the next step (linear) or follow `nextId` (graph).
+ *  PAUSE        - suspend the run; the next inbound message resumes it.
+ *  BRANCH_TRUE  - condition evaluated true; engine follows `nextTrueId`.
+ *  BRANCH_FALSE - condition evaluated false; engine follows `nextFalseId`.
+ */
 public enum ActionResult {
     CONTINUE,
-    PAUSE
+    PAUSE,
+    BRANCH_TRUE,
+    BRANCH_FALSE
 }

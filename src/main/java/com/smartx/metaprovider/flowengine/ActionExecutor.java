@@ -100,6 +100,13 @@ public class ActionExecutor {
                 }
                 case "apiRequest" -> executeApiRequest(action, ctx);
 
+                case "condition" -> {
+                    String expr = (String) action.get("condition");
+                    boolean truthy = evaluateCondition(expr, ctx);
+                    log.info("[FLOW_ENGINE] condition '{}' → {}", expr, truthy);
+                    result[0] = truthy ? ActionResult.BRANCH_TRUE : ActionResult.BRANCH_FALSE;
+                }
+
                 default -> {
                     log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
                     throw new IllegalStateException("Unsupported action type: " + type);
@@ -150,6 +157,73 @@ public class ActionExecutor {
                 .findTopByCustomerOrderByCreatedAtDesc(event.getCustomer())
                 .map(t -> t.getAccessToken())
                 .orElse(null);
+    }
+
+    /**
+     * Tiny expression evaluator for the condition action.
+     *  Supported syntaxes (left and right are {{var}}-substituted first):
+     *    "{{var}} == value"        equality (string compare, case-insensitive)
+     *    "{{var}} != value"        inequality
+     *    "{{var}} contains value"  substring match
+     *    "{{var}} is empty"        true when var is null/blank
+     *    "{{var}} is not empty"    true when var has any non-blank content
+     *    "{{var}}"                 truthy: non-blank, not "false", not "0"
+     *  Quoted strings on the right ("hello" or 'hello') are stripped of quotes.
+     *  Anything we can't parse evaluates to false and logs a warning.
+     */
+    private boolean evaluateCondition(String expr, FlowRunContext ctx) {
+        if (expr == null || expr.isBlank()) return false;
+        String resolved = ctx.resolve(expr).trim();
+
+        // is empty / is not empty (check before splitting on whitespace below)
+        if (resolved.toLowerCase().endsWith(" is not empty")) {
+            String left = resolved.substring(0, resolved.length() - " is not empty".length()).trim();
+            return !left.isBlank();
+        }
+        if (resolved.toLowerCase().endsWith(" is empty")) {
+            String left = resolved.substring(0, resolved.length() - " is empty".length()).trim();
+            return left.isBlank();
+        }
+
+        // contains
+        int containsIdx = indexOfWord(resolved.toLowerCase(), " contains ");
+        if (containsIdx >= 0) {
+            String left = resolved.substring(0, containsIdx).trim();
+            String right = stripQuotes(resolved.substring(containsIdx + " contains ".length()).trim());
+            return left.toLowerCase().contains(right.toLowerCase());
+        }
+
+        // !=
+        int neqIdx = resolved.indexOf("!=");
+        if (neqIdx >= 0) {
+            String left = resolved.substring(0, neqIdx).trim();
+            String right = stripQuotes(resolved.substring(neqIdx + 2).trim());
+            return !left.equalsIgnoreCase(right);
+        }
+
+        // ==
+        int eqIdx = resolved.indexOf("==");
+        if (eqIdx >= 0) {
+            String left = resolved.substring(0, eqIdx).trim();
+            String right = stripQuotes(resolved.substring(eqIdx + 2).trim());
+            return left.equalsIgnoreCase(right);
+        }
+
+        // Bare value: truthy if non-blank, not "false", not "0"
+        String lower = resolved.toLowerCase();
+        return !resolved.isBlank() && !lower.equals("false") && !lower.equals("0") && !lower.equals("null");
+    }
+
+    private static int indexOfWord(String haystack, String needle) {
+        return haystack.indexOf(needle);
+    }
+
+    private static String stripQuotes(String s) {
+        if (s == null || s.length() < 2) return s;
+        if ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'"))) {
+            return s.substring(1, s.length() - 1);
+        }
+        return s;
     }
 
     /**
