@@ -42,50 +42,71 @@ public class ActionExecutor {
     private final InboxEventPublisher inboxEventPublisher;
     private final ObjectMapper objectMapper;
 
-    public void execute(UUID workflowId, List<Map<String, Object>> actions, WebhookEvent event) {
-        String senderPhone = extractSenderPhone(event);
-        String accessToken = resolveAccessToken(event);
+    /**
+     * Build a per-step context for a webhook event. The flow engine uses this when
+     * starting or resuming a flow run and threads it through each action invocation.
+     */
+    public FlowRunContext newContext(WebhookEvent event, com.smartx.metaprovider.domain.Conversation conv,
+                                     java.util.Map<String, Object> capturedVars) {
+        return new FlowRunContext(event, conv, extractSenderPhone(event), resolveAccessToken(event), capturedVars);
+    }
 
-        for (Map<String, Object> action : actions) {
-            String type = (String) action.get("type");
-            executeWithRetry(workflowId, type, () -> {
-                switch (type) {
-                    // Backend-format action types (legacy / programmatic).
-                    case "SEND_TEXT_MESSAGE" -> {
-                        String text = (String) action.get("text");
-                        MessageResponse resp = metaApiClient.sendTextMessage(event.getPhoneNumberId(), senderPhone, text, accessToken);
-                        persistBotText(event, senderPhone, text, resp);
-                    }
-                    case "SEND_TEMPLATE_MESSAGE" -> {
-                        TemplateConfig template = new TemplateConfig();
-                        template.setTemplateName((String) action.get("templateName"));
-                        template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
-                        MessageResponse resp = metaApiClient.sendTemplateMessage(event.getPhoneNumberId(), senderPhone, template, accessToken);
-                        persistBotTemplate(event, senderPhone, template, resp);
-                    }
-                    case "WEBHOOK_FORWARD" -> log.info("[FLOW_ENGINE] WEBHOOK_FORWARD action not yet implemented");
-
-                    // Frontend-format action types (saved by NodeConfigPanel).
-                    case "textMessage" -> {
-                        String text = (String) action.get("messageContent");
-                        MessageResponse resp = metaApiClient.sendTextMessage(event.getPhoneNumberId(), senderPhone, text, accessToken);
-                        persistBotText(event, senderPhone, text, resp);
-                    }
-                    case "templateMessage" -> {
-                        TemplateConfig template = new TemplateConfig();
-                        template.setTemplateName((String) action.get("templateName"));
-                        template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
-                        MessageResponse resp = metaApiClient.sendTemplateMessage(event.getPhoneNumberId(), senderPhone, template, accessToken);
-                        persistBotTemplate(event, senderPhone, template, resp);
-                    }
-
-                    default -> {
-                        log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
-                        throw new IllegalStateException("Unsupported action type: " + type);
-                    }
+    /**
+     * Execute one action. Returns CONTINUE to advance to the next step, or
+     * PAUSE to suspend the run (e.g. askQuestion is awaiting an answer).
+     */
+    public ActionResult executeSingle(UUID workflowId, Map<String, Object> action, FlowRunContext ctx) {
+        String type = (String) action.get("type");
+        ActionResult[] result = { ActionResult.CONTINUE };
+        executeWithRetry(workflowId, type, () -> {
+            switch (type) {
+                // Backend-format action types (legacy / programmatic).
+                case "SEND_TEXT_MESSAGE" -> {
+                    String text = ctx.resolve((String) action.get("text"));
+                    MessageResponse resp = metaApiClient.sendTextMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), text, ctx.accessToken());
+                    persistBotText(ctx.event(), ctx.senderPhone(), text, resp);
                 }
-            });
-        }
+                case "SEND_TEMPLATE_MESSAGE" -> {
+                    TemplateConfig template = new TemplateConfig();
+                    template.setTemplateName((String) action.get("templateName"));
+                    template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
+                    MessageResponse resp = metaApiClient.sendTemplateMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), template, ctx.accessToken());
+                    persistBotTemplate(ctx.event(), ctx.senderPhone(), template, resp);
+                }
+                case "WEBHOOK_FORWARD" -> log.info("[FLOW_ENGINE] WEBHOOK_FORWARD action not yet implemented");
+
+                // Frontend-format action types (saved by NodeConfigPanel).
+                case "textMessage" -> {
+                    String text = ctx.resolve((String) action.get("messageContent"));
+                    MessageResponse resp = metaApiClient.sendTextMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), text, ctx.accessToken());
+                    persistBotText(ctx.event(), ctx.senderPhone(), text, resp);
+                }
+                case "templateMessage" -> {
+                    TemplateConfig template = new TemplateConfig();
+                    template.setTemplateName((String) action.get("templateName"));
+                    template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
+                    MessageResponse resp = metaApiClient.sendTemplateMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), template, ctx.accessToken());
+                    persistBotTemplate(ctx.event(), ctx.senderPhone(), template, resp);
+                }
+                case "askQuestion" -> {
+                    String question = ctx.resolve((String) action.get("questionText"));
+                    MessageResponse resp = metaApiClient.sendTextMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), question, ctx.accessToken());
+                    persistBotText(ctx.event(), ctx.senderPhone(), question, resp);
+                    result[0] = ActionResult.PAUSE;
+                }
+
+                default -> {
+                    log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
+                    throw new IllegalStateException("Unsupported action type: " + type);
+                }
+            }
+        });
+        return result[0];
     }
 
     private void executeWithRetry(UUID workflowId, String actionType, Runnable action) {

@@ -8,9 +8,11 @@ import com.smartx.metaprovider.domain.MessageStatus;
 import com.smartx.metaprovider.domain.MessageType;
 import com.smartx.metaprovider.meta.MetaApiClient;
 import com.smartx.metaprovider.meta.dto.MessageResponse;
+import com.smartx.metaprovider.domain.FlowRunStatus;
 import com.smartx.metaprovider.repository.AppUserRepository;
 import com.smartx.metaprovider.repository.BusinessTokenRepository;
 import com.smartx.metaprovider.repository.ConversationRepository;
+import com.smartx.metaprovider.repository.FlowRunRepository;
 import com.smartx.metaprovider.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +35,7 @@ public class InboxActionService {
     private final MessageRepository messageRepository;
     private final AppUserRepository appUserRepository;
     private final BusinessTokenRepository businessTokenRepository;
+    private final FlowRunRepository flowRunRepository;
     private final MetaApiClient metaApiClient;
     private final InboxEventPublisher eventPublisher;
 
@@ -129,6 +132,13 @@ public class InboxActionService {
         conversation.setAssignedAgent(agent);
         conversation.setBotHandling(false);
         Conversation saved = conversationRepository.save(conversation);
+
+        // Human just jumped in — abandon any active bot flow so it stops waiting on user input.
+        flowRunRepository.findActiveByConversationId(saved.getId()).ifPresent(run -> {
+            run.setStatus(FlowRunStatus.ABANDONED);
+            flowRunRepository.save(run);
+        });
+
         eventPublisher.publishConversationUpdated(saved);
         return saved;
     }
