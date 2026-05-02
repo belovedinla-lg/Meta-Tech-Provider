@@ -5,11 +5,13 @@ import com.smartx.metaprovider.domain.ConversationStatus;
 import com.smartx.metaprovider.inbox.dto.ConversationSearchResultDto;
 import com.smartx.metaprovider.inbox.dto.ConversationSummaryDto;
 import com.smartx.metaprovider.inbox.dto.MessageDto;
+import com.smartx.metaprovider.inbox.dto.SendMessageRequest;
 import com.smartx.metaprovider.onboarding.exception.ResourceNotFoundException;
 import com.smartx.metaprovider.repository.AppUserRepository;
 import com.smartx.metaprovider.repository.ConversationRepository;
 import com.smartx.metaprovider.repository.MessageRepository;
 import com.smartx.metaprovider.security.WabaAuthorizationService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -33,6 +35,7 @@ public class ConversationController {
     private final MessageRepository messageRepository;
     private final AppUserRepository appUserRepository;
     private final WabaAuthorizationService wabaAuthorizationService;
+    private final InboxActionService inboxActionService;
 
     /**
      * List conversations. Admins see all WABAs (or pass {@code ?wabaId=…} to filter).
@@ -110,6 +113,44 @@ public class ConversationController {
         return ResponseEntity.ok(new PageImpl<>(results, PageRequest.of(page, size), total));
     }
 
+    @PostMapping("/{id}/messages")
+    @PreAuthorize("hasAnyRole('ADMIN','WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<MessageDto> sendMessage(
+            @PathVariable UUID id,
+            @Valid @RequestBody SendMessageRequest request) {
+        Conversation c = loadAndAuthorize(id);
+        String email = currentEmail();
+        com.smartx.metaprovider.domain.Message m = inboxActionService.sendText(c, email, request.getText());
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(MessageDto.from(m));
+    }
+
+    @PostMapping("/{id}/claim")
+    @PreAuthorize("hasAnyRole('WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<ConversationSummaryDto> claim(@PathVariable UUID id) {
+        Conversation c = loadAndAuthorize(id);
+        inboxActionService.claim(c, currentEmail());
+        return ResponseEntity.ok(conversationRepository.findSummaryById(c.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation summary missing: " + id)));
+    }
+
+    @PostMapping("/{id}/take-over")
+    @PreAuthorize("hasAnyRole('ADMIN','WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<ConversationSummaryDto> takeOver(@PathVariable UUID id) {
+        Conversation c = loadAndAuthorize(id);
+        inboxActionService.takeOver(c, currentEmail());
+        return ResponseEntity.ok(conversationRepository.findSummaryById(c.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation summary missing: " + id)));
+    }
+
+    @PostMapping("/{id}/release")
+    @PreAuthorize("hasAnyRole('ADMIN','WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<ConversationSummaryDto> release(@PathVariable UUID id) {
+        Conversation c = loadAndAuthorize(id);
+        inboxActionService.release(c);
+        return ResponseEntity.ok(conversationRepository.findSummaryById(c.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation summary missing: " + id)));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private Conversation loadAndAuthorize(UUID id) {
@@ -136,9 +177,12 @@ public class ConversationController {
     }
 
     private UUID currentUserId() {
-        String email = org.springframework.security.core.context.SecurityContextHolder
+        return appUserRepository.findByEmail(currentEmail()).map(u -> u.getId()).orElse(null);
+    }
+
+    private static String currentEmail() {
+        return org.springframework.security.core.context.SecurityContextHolder
                 .getContext().getAuthentication().getName();
-        return appUserRepository.findByEmail(email).map(u -> u.getId()).orElse(null);
     }
 
     private static boolean looksLikeUuid(String s) {
