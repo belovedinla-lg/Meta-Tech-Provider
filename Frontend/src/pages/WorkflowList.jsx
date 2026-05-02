@@ -72,6 +72,12 @@ function WorkflowList() {
             <span className="text-base font-bold text-gray-900">SmartX Flow Builder</span>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => navigate('/inbox')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Open inbox"
+            >
+              Inbox
+            </button>
             <button onClick={() => navigate('/team')}
               className="text-sm font-medium text-gray-700 hover:text-gray-900"
               aria-label="Manage team"

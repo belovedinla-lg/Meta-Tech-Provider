@@ -11,6 +11,7 @@ import SetPasswordPage from './pages/SetPasswordPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import TeamPage from './pages/TeamPage'
+import InboxPage from './pages/InboxPage'
 
 function NotFound() {
   return (
@@ -40,6 +41,7 @@ function App() {
             <Route path="/flows/new" element={<FlowBuilder />} />
             <Route path="/flows/:id" element={<FlowBuilder />} />
             <Route path="/team" element={<TeamPage />} />
+            <Route path="/inbox" element={<InboxPage />} />
           </Route>
         </Route>
         <Route path="/" element={<Navigate to="/flows" replace />} />
