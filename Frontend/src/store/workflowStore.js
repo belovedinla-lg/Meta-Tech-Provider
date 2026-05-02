@@ -284,12 +284,13 @@ const useWorkflowStore = create((set, get) => ({
   },
 
   onConnect: (connection) => {
-    // Check for cycles synchronously
-    const { edges, nodes } = get()
+    // Loops are allowed (e.g. "ask another? → if yes, loop back"). The engine
+    // caps each synchronous burst at 100 steps and resets the counter every time
+    // the user answers an askQuestion, so user-paced loops are safe.
+    // Detect a back-edge purely so we can show an informational toast.
+    const { edges } = get()
     const source = connection.source
     const target = connection.target
-
-    // Simple cycle check: BFS from target, see if we can reach source
     const adj = new Map()
     for (const e of edges) {
       if (!adj.has(e.source)) adj.set(e.source, [])
@@ -297,16 +298,17 @@ const useWorkflowStore = create((set, get) => ({
     }
     const visited = new Set()
     const queue = [target]
+    let createsLoop = false
     while (queue.length > 0) {
       const cur = queue.shift()
-      if (cur === source) {
-        toast.error('Cannot create a circular connection')
-        return
-      }
+      if (cur === source) { createsLoop = true; break }
       if (!visited.has(cur)) {
         visited.add(cur)
         for (const nb of adj.get(cur) ?? []) queue.push(nb)
       }
+    }
+    if (createsLoop) {
+      toast('Loop detected — make sure your flow has an exit path', { icon: '🔁' })
     }
 
     set((state) => ({
