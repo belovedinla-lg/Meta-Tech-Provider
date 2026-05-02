@@ -37,6 +37,7 @@ public class ActionExecutor {
             String type = (String) action.get("type");
             executeWithRetry(workflowId, type, () -> {
                 switch (type) {
+                    // Backend-format action types (legacy / programmatic).
                     case "SEND_TEXT_MESSAGE" -> {
                         String text = (String) action.get("text");
                         metaApiClient.sendTextMessage(event.getPhoneNumberId(), senderPhone, text, accessToken);
@@ -48,7 +49,23 @@ public class ActionExecutor {
                         metaApiClient.sendTemplateMessage(event.getPhoneNumberId(), senderPhone, template, accessToken);
                     }
                     case "WEBHOOK_FORWARD" -> log.info("[FLOW_ENGINE] WEBHOOK_FORWARD action not yet implemented");
-                    default -> log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
+
+                    // Frontend-format action types (saved by NodeConfigPanel).
+                    case "textMessage" -> {
+                        String text = (String) action.get("messageContent");
+                        metaApiClient.sendTextMessage(event.getPhoneNumberId(), senderPhone, text, accessToken);
+                    }
+                    case "templateMessage" -> {
+                        TemplateConfig template = new TemplateConfig();
+                        template.setTemplateName((String) action.get("templateName"));
+                        template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
+                        metaApiClient.sendTemplateMessage(event.getPhoneNumberId(), senderPhone, template, accessToken);
+                    }
+
+                    default -> {
+                        log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
+                        throw new IllegalStateException("Unsupported action type: " + type);
+                    }
                 }
             });
         }
