@@ -6,6 +6,7 @@ import ConversationList from '../components/inbox/ConversationList'
 import MessageThread from '../components/inbox/MessageThread'
 import MessageComposer from '../components/inbox/MessageComposer'
 import ContactPanel from '../components/inbox/ContactPanel'
+import UserMenu from '../components/UserMenu'
 
 function decodeJwt(token) {
   try {
@@ -88,7 +89,7 @@ export default function InboxPage() {
           <Link to="/flows" className="text-sm text-gray-500 hover:text-gray-700">← Flows</Link>
           <h1 className="text-base font-bold text-gray-900">Inbox</h1>
         </div>
-        <div className="text-xs text-gray-500">{currentUserEmail}</div>
+        <UserMenu />
       </header>
 
       <div className="flex-1 flex min-h-0">

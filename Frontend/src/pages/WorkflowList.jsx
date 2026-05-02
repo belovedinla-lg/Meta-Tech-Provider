@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useWorkflowStore from '../store/workflowStore'
 import WorkflowCard from '../components/WorkflowCard'
+import UserMenu from '../components/UserMenu'
 
 const PAGE_SIZE = 10
 
@@ -92,7 +93,7 @@ function WorkflowList() {
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
               New Flow
             </button>
-            <div className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold text-white select-none" style={{ background: 'linear-gradient(135deg, #7C3AED, #4f46e5)' }}>S</div>
+            <UserMenu />
           </div>
         </div>
       </nav>

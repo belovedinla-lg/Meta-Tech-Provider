@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { adminService } from '../services/adminService'
+import UserMenu from '../components/UserMenu'
 
 function InviteOwnerModal({ wabaId, businessName, prefillEmail, onClose, onInvited }) {
   const [email, setEmail] = useState(prefillEmail ?? '')
@@ -144,9 +145,12 @@ export default function AdminCustomers() {
             <h1 className="text-2xl font-bold text-gray-900">Customers</h1>
             <p className="text-sm text-gray-500 mt-1">All WABAs onboarded through this platform</p>
           </div>
-          <Link to="/flows" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
-            ← Back to flows
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link to="/flows" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
+              ← Back to flows
+            </Link>
+            <UserMenu />
+          </div>
         </div>
 
         {error && (

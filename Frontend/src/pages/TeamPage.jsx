@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { agentService } from '../services/agentService'
+import UserMenu from '../components/UserMenu'
 
 function decodeJwt(token) {
   try {
@@ -145,6 +146,7 @@ export default function TeamPage() {
                 Invite agent
               </button>
             )}
+            <UserMenu />
           </div>
         </div>
 
