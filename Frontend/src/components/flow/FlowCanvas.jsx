@@ -75,29 +75,21 @@ function FlowCanvasInner() {
     setSelectedNodeId(null)
   }, [setSelectedNodeId])
 
-  // ── Delete key → remove selected nodes/edges ──────────────
-  const onKeyDown = useCallback(
-    (event) => {
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        const selectedNodes = nodes.filter((n) => n.selected)
-        const selectedEdges = edges.filter((e) => e.selected)
-        if (selectedNodes.length > 0) {
-          onNodesChange(selectedNodes.map((n) => ({ type: 'remove', id: n.id })))
-        }
-        if (selectedEdges.length > 0) {
-          onEdgesChange(selectedEdges.map((e) => ({ type: 'remove', id: e.id })))
-        }
-      }
+  // Drop a removed edge so onReconnectEnd cleans up properly.
+  const onReconnect = useCallback(
+    (oldEdge, newConnection) => {
+      onEdgesChange([
+        { type: 'remove', id: oldEdge.id },
+        { type: 'add', item: { ...oldEdge, ...newConnection, id: `edge-${newConnection.source}-${newConnection.target}-${newConnection.sourceHandle ?? 'default'}-${Date.now()}` } },
+      ])
     },
-    [nodes, edges, onNodesChange, onEdgesChange]
+    [onEdgesChange]
   )
 
   return (
     <div
       ref={reactFlowWrapper}
       className="w-full h-full"
-      onKeyDown={onKeyDown}
-      tabIndex={0}
       style={{ outline: 'none' }}
     >
       <ReactFlow
@@ -113,8 +105,10 @@ function FlowCanvasInner() {
         onPaneClick={onPaneClick}
         fitView
         fitViewOptions={{ padding: 0.2 }}
-        deleteKeyCode={null}
+        deleteKeyCode={['Delete', 'Backspace']}
         multiSelectionKeyCode="Shift"
+        edgesReconnectable
+        onReconnect={onReconnect}
         defaultEdgeOptions={{
           type: 'smoothstep',
           animated: true,
