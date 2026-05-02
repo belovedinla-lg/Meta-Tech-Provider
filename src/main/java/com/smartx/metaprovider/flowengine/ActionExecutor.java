@@ -1,8 +1,8 @@
 package com.smartx.metaprovider.flowengine;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartx.metaprovider.domain.Conversation;
 import com.smartx.metaprovider.domain.Message;
 import com.smartx.metaprovider.domain.MessageDirection;
 import com.smartx.metaprovider.domain.MessageStatus;
@@ -12,17 +12,22 @@ import com.smartx.metaprovider.inbox.InboxEventPublisher;
 import com.smartx.metaprovider.meta.MetaApiClient;
 import com.smartx.metaprovider.meta.dto.MessageResponse;
 import com.smartx.metaprovider.meta.dto.TemplateConfig;
-import com.smartx.metaprovider.meta.exception.MetaApiException;
 import com.smartx.metaprovider.repository.BusinessTokenRepository;
 import com.smartx.metaprovider.repository.ConversationRepository;
 import com.smartx.metaprovider.repository.CustomerRepository;
 import com.smartx.metaprovider.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -41,6 +46,7 @@ public class ActionExecutor {
     private final MessageRepository messageRepository;
     private final InboxEventPublisher inboxEventPublisher;
     private final ObjectMapper objectMapper;
+    private final RestTemplate apiRestTemplate = new RestTemplate();
 
     /**
      * Build a per-step context for a webhook event. The flow engine uses this when
@@ -48,7 +54,8 @@ public class ActionExecutor {
      */
     public FlowRunContext newContext(WebhookEvent event, com.smartx.metaprovider.domain.Conversation conv,
                                      java.util.Map<String, Object> capturedVars) {
-        return new FlowRunContext(event, conv, extractSenderPhone(event), resolveAccessToken(event), capturedVars);
+        return new FlowRunContext(event, conv, extractSenderPhone(event),
+                resolveAccessToken(event), capturedVars, objectMapper);
     }
 
     /**
@@ -99,6 +106,7 @@ public class ActionExecutor {
                     persistBotText(ctx.event(), ctx.senderPhone(), question, resp);
                     result[0] = ActionResult.PAUSE;
                 }
+                case "apiRequest" -> executeApiRequest(action, ctx);
 
                 default -> {
                     log.warn("[FLOW_ENGINE] Unknown action type: {}", type);
@@ -150,6 +158,80 @@ public class ActionExecutor {
                 .findTopByCustomerOrderByCreatedAtDesc(event.getCustomer())
                 .map(t -> t.getAccessToken())
                 .orElse(null);
+    }
+
+    /**
+     * Call an external HTTP endpoint and stash the response under the configured
+     * variable so subsequent steps can interpolate it via {@code {{var.path}}}.
+     * Errors do not abort the run — they are captured into the variable so the flow
+     * author can branch on them later.
+     */
+    private void executeApiRequest(Map<String, Object> action, FlowRunContext ctx) {
+        String method = ((String) action.getOrDefault("method", "GET")).toUpperCase();
+        String url = ctx.resolve((String) action.get("url"));
+        String responseVar = (String) action.get("responseVariable");
+
+        if (url == null || url.isBlank()) {
+            log.warn("[FLOW_ENGINE] apiRequest skipped: no url");
+            return;
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        Object headersConfig = action.get("headers");
+        if (headersConfig instanceof String headersStr && !headersStr.isBlank()) {
+            try {
+                Map<String, Object> parsed = objectMapper.readValue(
+                        ctx.resolve(headersStr), new TypeReference<>() {});
+                parsed.forEach((k, v) -> headers.add(k, String.valueOf(v)));
+            } catch (Exception e) {
+                log.warn("[FLOW_ENGINE] apiRequest headers JSON invalid: {}", e.getMessage());
+            }
+        }
+
+        String body = null;
+        Object bodyConfig = action.get("body");
+        if (bodyConfig instanceof String bodyStr && !bodyStr.isBlank()) {
+            body = ctx.resolve(bodyStr);
+            if (headers.getContentType() == null) {
+                headers.setContentType(MediaType.APPLICATION_JSON);
+            }
+        }
+
+        try {
+            ResponseEntity<String> response = apiRestTemplate.exchange(
+                    url, HttpMethod.valueOf(method), new HttpEntity<>(body, headers), String.class);
+            Object parsed = parseJsonOrRaw(response.getBody());
+            log.info("[FLOW_ENGINE] apiRequest {} {} → {}", method, url, response.getStatusCode());
+            if (responseVar != null && !responseVar.isBlank()) {
+                ctx.capturedVars().put(responseVar, parsed);
+            }
+        } catch (HttpStatusCodeException e) {
+            log.warn("[FLOW_ENGINE] apiRequest {} {} → {}", method, url, e.getStatusCode());
+            if (responseVar != null && !responseVar.isBlank()) {
+                Map<String, Object> err = new java.util.HashMap<>();
+                err.put("error", true);
+                err.put("status", e.getStatusCode().value());
+                err.put("body", parseJsonOrRaw(e.getResponseBodyAsString()));
+                ctx.capturedVars().put(responseVar, err);
+            }
+        } catch (Exception e) {
+            log.warn("[FLOW_ENGINE] apiRequest {} {} failed: {}", method, url, e.getMessage());
+            if (responseVar != null && !responseVar.isBlank()) {
+                Map<String, Object> err = new java.util.HashMap<>();
+                err.put("error", true);
+                err.put("message", e.getMessage());
+                ctx.capturedVars().put(responseVar, err);
+            }
+        }
+    }
+
+    private Object parseJsonOrRaw(String body) {
+        if (body == null) return null;
+        try {
+            return objectMapper.readValue(body, Object.class);
+        } catch (Exception e) {
+            return body;
+        }
     }
 
     private void persistBotText(WebhookEvent event, String contactPhone, String text, MessageResponse resp) {

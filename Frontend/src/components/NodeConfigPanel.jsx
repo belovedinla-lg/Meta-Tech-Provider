@@ -31,7 +31,10 @@ const FIELD_CONFIGS = {
   ],
   apiRequest: [
     { key: 'method', label: 'HTTP Method', type: 'select', options: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] },
-    { key: 'url', label: 'URL', type: 'text', placeholder: 'https://api.example.com/endpoint' },
+    { key: 'url', label: 'URL', type: 'text', placeholder: 'https://api.example.com/endpoint  •  supports {{vars}}' },
+    { key: 'headers', label: 'Headers (JSON)', type: 'textarea', placeholder: '{"Authorization": "Bearer ..."}' },
+    { key: 'body', label: 'Body (JSON or text)', type: 'textarea', placeholder: '{"name": "{{user_answer}}"}' },
+    { key: 'responseVariable', label: 'Save response to variable', type: 'text', placeholder: 'e.g. api_response' },
   ],
   condition: [
     { key: 'condition', label: 'Condition Expression', type: 'textarea', placeholder: 'If user input equals...' },
