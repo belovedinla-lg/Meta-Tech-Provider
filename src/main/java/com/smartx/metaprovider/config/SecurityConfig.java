@@ -72,6 +72,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/meta").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/onboarding/init").permitAll()
+                .requestMatchers("/ws/**").permitAll()
                 // All others require authentication
                 .anyRequest().authenticated()
             )

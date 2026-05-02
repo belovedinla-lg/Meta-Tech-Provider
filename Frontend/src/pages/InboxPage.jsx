@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { inboxService } from '../services/inboxService'
+import { createInboxClient } from '../services/inboxStomp'
 import ConversationList from '../components/inbox/ConversationList'
 import MessageThread from '../components/inbox/MessageThread'
 import MessageComposer from '../components/inbox/MessageComposer'
 import ContactPanel from '../components/inbox/ContactPanel'
-
-const POLL_MS = 5000
 
 function decodeJwt(token) {
   try {
@@ -16,42 +15,60 @@ function decodeJwt(token) {
 }
 
 export default function InboxPage() {
-  const claims = decodeJwt(localStorage.getItem('smartx_auth_token'))
+  const claims = useMemo(() => decodeJwt(localStorage.getItem('smartx_auth_token')), [])
   const currentUserEmail = claims?.sub
+  const wabaId = claims?.wabaId
 
-  const [selected, setSelected] = useState(null)        // ConversationSummaryDto
+  const [selected, setSelected] = useState(null)
   const [messages, setMessages] = useState([])
   const [messagesLoading, setMessagesLoading] = useState(false)
-  const [refreshTick, setRefreshTick] = useState(0)
-  const pollRef = useRef(null)
+  const [listRefreshTick, setListRefreshTick] = useState(0)
 
-  // Refresh selected conversation + its messages on tick.
+  const clientRef = useRef(null)
+
+  // Open a single STOMP client for the page lifetime.
   useEffect(() => {
-    if (!selected) {
-      setMessages([])
-      return
-    }
+    clientRef.current = createInboxClient()
+    return () => clientRef.current?.close()
+  }, [])
+
+  // Subscribe to the WABA-level conversation feed → bump list refresh.
+  useEffect(() => {
+    if (!wabaId || !clientRef.current) return
+    const unsub = clientRef.current.subscribe(
+      `/topic/waba/${wabaId}/conversations`,
+      (summary) => {
+        setListRefreshTick((t) => t + 1)
+        // If the affected conversation is the one we have open, merge in fresh fields.
+        setSelected((cur) => (cur && cur.id === summary.id ? summary : cur))
+      }
+    )
+    return unsub
+  }, [wabaId])
+
+  // Load the selected conversation + its message history.
+  useEffect(() => {
+    if (!selected) { setMessages([]); return }
     let cancelled = false
-    setMessagesLoading(messages.length === 0)
-    Promise.all([
-      inboxService.get(selected.id),
-      inboxService.messages(selected.id, 0, 200),
-    ])
-      .then(([convRes, msgRes]) => {
-        if (cancelled) return
-        setSelected(convRes.data)
-        setMessages(msgRes.data?.content ?? [])
-      })
+    setMessagesLoading(true)
+    inboxService.messages(selected.id, 0, 200)
+      .then((res) => { if (!cancelled) setMessages(res.data?.content ?? []) })
       .catch(() => {})
       .finally(() => { if (!cancelled) setMessagesLoading(false) })
     return () => { cancelled = true }
-  }, [selected?.id, refreshTick])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id])
 
-  // Poll: refresh selection + list every POLL_MS.
+  // Subscribe to the active conversation's message feed.
   useEffect(() => {
-    pollRef.current = setInterval(() => setRefreshTick((t) => t + 1), POLL_MS)
-    return () => clearInterval(pollRef.current)
-  }, [])
+    if (!selected || !clientRef.current) return
+    const unsub = clientRef.current.subscribe(
+      `/topic/conversation/${selected.id}/messages`,
+      (msg) => {
+        setMessages((prev) => prev.some((m) => m.id === msg.id) ? prev : [...prev, msg])
+      }
+    )
+    return unsub
+  }, [selected?.id])
 
   function handleSelect(c) {
     setSelected(c)
@@ -59,7 +76,9 @@ export default function InboxPage() {
   }
 
   function handleAfterAction() {
-    setRefreshTick((t) => t + 1)
+    // The action will also broadcast over STOMP, but kick the list once locally
+    // so the user sees an immediate change while the round-trip is in flight.
+    setListRefreshTick((t) => t + 1)
   }
 
   return (
@@ -77,7 +96,7 @@ export default function InboxPage() {
           <ConversationList
             selectedId={selected?.id}
             onSelect={handleSelect}
-            refreshTick={refreshTick}
+            refreshTick={listRefreshTick}
             currentUserEmail={currentUserEmail}
           />
         </div>

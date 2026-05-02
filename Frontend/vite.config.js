@@ -18,6 +18,13 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // STOMP / SockJS endpoint
+      '/ws': {
+        target: 'http://localhost:8082',
+        changeOrigin: true,
+        secure: false,
+        ws: true,
+      },
     },
   },
 })

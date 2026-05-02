@@ -32,6 +32,7 @@ public class ConversationService {
     private final MessageRepository messageRepository;
     private final CustomerRepository customerRepository;
     private final ObjectMapper objectMapper;
+    private final InboxEventPublisher eventPublisher;
 
     public record IngestedMessage(Conversation conversation, Message message) {}
 
@@ -102,6 +103,7 @@ public class ConversationService {
             messageRepository.save(message);
 
             ingested.add(new IngestedMessage(conversation, message));
+            eventPublisher.publishMessage(conversation, message);
         }
         return ingested;
     }

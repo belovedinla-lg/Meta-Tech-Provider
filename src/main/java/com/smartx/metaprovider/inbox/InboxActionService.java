@@ -34,6 +34,7 @@ public class InboxActionService {
     private final AppUserRepository appUserRepository;
     private final BusinessTokenRepository businessTokenRepository;
     private final MetaApiClient metaApiClient;
+    private final InboxEventPublisher eventPublisher;
 
     /** Agent sends a free-form text reply. Auto-claims the conversation if bot was handling it. */
     @Transactional
@@ -90,6 +91,7 @@ public class InboxActionService {
         conversation.setLastMessageAt(now);
         conversationRepository.save(conversation);
 
+        eventPublisher.publishMessage(conversation, message);
         return message;
     }
 
@@ -116,7 +118,9 @@ public class InboxActionService {
     public Conversation release(Conversation conversation) {
         conversation.setAssignedAgent(null);
         conversation.setBotHandling(true);
-        return conversationRepository.save(conversation);
+        Conversation saved = conversationRepository.save(conversation);
+        eventPublisher.publishConversationUpdated(saved);
+        return saved;
     }
 
     private Conversation assign(Conversation conversation, String agentEmail) {
@@ -124,6 +128,8 @@ public class InboxActionService {
                 .orElseThrow(() -> new IllegalStateException("Agent not found: " + agentEmail));
         conversation.setAssignedAgent(agent);
         conversation.setBotHandling(false);
-        return conversationRepository.save(conversation);
+        Conversation saved = conversationRepository.save(conversation);
+        eventPublisher.publishConversationUpdated(saved);
+        return saved;
     }
 }
