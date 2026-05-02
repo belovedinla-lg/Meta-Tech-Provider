@@ -174,6 +174,10 @@ public class ActionExecutor {
     private boolean evaluateCondition(String expr, FlowRunContext ctx) {
         if (expr == null || expr.isBlank()) return false;
         String resolved = ctx.resolve(expr).trim();
+        // Tolerate a leading "if " prefix that flow authors naturally type.
+        if (resolved.length() > 3 && resolved.regionMatches(true, 0, "if ", 0, 3)) {
+            resolved = resolved.substring(3).trim();
+        }
 
         // is empty / is not empty (check before splitting on whitespace below)
         if (resolved.toLowerCase().endsWith(" is not empty")) {

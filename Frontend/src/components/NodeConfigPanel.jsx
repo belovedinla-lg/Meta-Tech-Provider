@@ -38,7 +38,7 @@ const FIELD_CONFIGS = {
     { key: 'responseVariable', label: 'Save response to variable', type: 'text', placeholder: 'e.g. api_response' },
   ],
   condition: [
-    { key: 'condition', label: 'Condition Expression', type: 'textarea', placeholder: 'If user input equals...' },
+    { key: 'condition', label: 'Condition Expression', type: 'textarea', placeholder: '{{user_answer}} contains yes' },
   ],
   delayWait: [
     { key: 'duration', label: 'Duration', type: 'number', placeholder: '5' },
