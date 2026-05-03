@@ -23,4 +23,13 @@ public interface FlowRunRepository extends JpaRepository<FlowRun, UUID> {
     Optional<FlowRun> findActiveByConversationId(@Param("conversationId") UUID conversationId);
 
     List<FlowRun> findByConversationIdAndStatus(UUID conversationId, FlowRunStatus status);
+
+    /** Runs parked on a delayWait whose timer has elapsed. */
+    @Query("""
+            SELECT fr FROM FlowRun fr
+            WHERE fr.status = com.smartx.metaprovider.domain.FlowRunStatus.WAITING_DELAY
+              AND fr.resumeAt IS NOT NULL
+              AND fr.resumeAt <= :now
+            """)
+    List<FlowRun> findReadyToResume(@org.springframework.data.repository.query.Param("now") java.time.Instant now);
 }

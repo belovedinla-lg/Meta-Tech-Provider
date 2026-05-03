@@ -14,6 +14,7 @@ import com.smartx.metaprovider.repository.WebhookEventRepository;
 import com.smartx.metaprovider.repository.WorkflowRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,6 +86,61 @@ public class FlowEngine {
             }
         } finally {
             finalize(event);
+        }
+    }
+
+    /**
+     * Wakes up flow runs whose delayWait timer has elapsed and resumes them.
+     * Resume is event-less (we synthesize a minimal WebhookEvent) since the
+     * customer didn't say anything; the engine just continues from the next step.
+     * Polls every 30 seconds — delays under that resolution are quantised.
+     */
+    @Scheduled(fixedDelay = 30_000)
+    @Transactional
+    public void resumeDelayedRuns() {
+        var ready = flowRunRepository.findReadyToResume(Instant.now());
+        if (ready.isEmpty()) return;
+        log.info("[FLOW_ENGINE] Waking {} delayed flow run(s)", ready.size());
+        for (FlowRun run : ready) {
+            run.setStatus(FlowRunStatus.RUNNING);
+            run.setResumeAt(null);
+            // Advance past the delayWait step.
+            List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
+            if (isGraph(actions) && run.getCurrentNodeId() != null) {
+                Map<String, Object> action = findById(actions, run.getCurrentNodeId());
+                run.setCurrentNodeId(action == null ? null : (String) action.get("nextId"));
+            } else {
+                run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
+            }
+            flowRunRepository.save(run);
+
+            // Build a minimal event so the action executor has phone_number_id + sender.
+            String runWabaId = run.getConversation().getWabaId();
+            String runPhoneId = run.getConversation().getCustomer().getPhoneNumberId();
+            String runFrom = run.getConversation().getContactPhone();
+            Map<String, Object> messageEntry = Map.of(
+                    "from", runFrom, "type", "text", "text", Map.of("body", ""));
+            Map<String, Object> changeValue = Map.of(
+                    "metadata", Map.of("phone_number_id", runPhoneId),
+                    "messages", List.of(messageEntry));
+            Map<String, Object> entry = Map.of(
+                    "id", runWabaId,
+                    "changes", List.of(Map.of("value", changeValue)));
+            Map<String, Object> payload = Map.of("entry", List.of(entry));
+
+            WebhookEvent synthetic = WebhookEvent.builder()
+                    .id(java.util.UUID.randomUUID())
+                    .wabaId(runWabaId)
+                    .phoneNumberId(runPhoneId)
+                    .payload(payload)
+                    .build();
+            try {
+                runFromCurrentStep(run, synthetic);
+            } catch (Exception e) {
+                log.warn("[FLOW_ENGINE] resumeDelayedRuns failed for run={}: {}", run.getId(), e.getMessage());
+                run.setStatus(FlowRunStatus.FAILED);
+                flowRunRepository.save(run);
+            }
         }
     }
 
@@ -162,12 +218,25 @@ public class FlowEngine {
             ActionResult result = actionExecutor.executeSingle(run.getWorkflow().getId(), action, ctx);
 
             if (result == ActionResult.PAUSE) {
-                String varName = (String) action.get("variableName");
-                run.setStatus(FlowRunStatus.WAITING_FOR_INPUT);
-                run.setAwaitingVarName(varName);
+                // delayWait stashes a resume time in capturedVars["__resume_at__"];
+                // anything else is an awaiting-input pause (askQuestion / captureEmailPhone).
+                Object resumeMarker = run.getCapturedVars().remove("__resume_at__");
+                if (resumeMarker != null) {
+                    Instant resumeAt;
+                    try { resumeAt = Instant.parse(resumeMarker.toString()); }
+                    catch (Exception e) { resumeAt = Instant.now(); }
+                    run.setStatus(FlowRunStatus.WAITING_DELAY);
+                    run.setResumeAt(resumeAt);
+                    run.setAwaitingVarName(null);
+                    log.info("[FLOW_ENGINE] Pausing (delay) flowRunId={} until {}", run.getId(), resumeAt);
+                } else {
+                    String varName = (String) action.get("variableName");
+                    run.setStatus(FlowRunStatus.WAITING_FOR_INPUT);
+                    run.setAwaitingVarName(varName);
+                    log.info("[FLOW_ENGINE] Pausing flowRunId={} awaitingVar={}", run.getId(), varName);
+                }
                 run.setLastStepAt(Instant.now());
                 flowRunRepository.save(run);
-                log.info("[FLOW_ENGINE] Pausing flowRunId={} awaitingVar={}", run.getId(), varName);
                 return;
             }
 

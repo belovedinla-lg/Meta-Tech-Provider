@@ -38,4 +38,19 @@ public interface MetaApiClient {
      * if the token doesn't have email scope or the call fails — never throws.
      */
     String fetchUserEmail(String accessToken);
+
+    /**
+     * Send an interactive button message (up to 3 reply buttons).
+     * @param buttonTitles button labels in order (max 3, blanks skipped).
+     */
+    MessageResponse sendButtonMessage(String phoneNumberId, String to, String text,
+                                      java.util.List<String> buttonTitles, String accessToken);
+
+    /**
+     * Send a media message (image, video, audio, document) via a public URL.
+     * @param mediaType one of "image", "video", "audio", "document".
+     * @param caption optional; null/blank = no caption (audio ignores caption).
+     */
+    MessageResponse sendMediaMessage(String phoneNumberId, String to, String mediaType,
+                                     String mediaUrl, String caption, String accessToken);
 }

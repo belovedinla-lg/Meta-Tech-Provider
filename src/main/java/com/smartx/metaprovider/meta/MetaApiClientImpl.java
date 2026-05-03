@@ -143,6 +143,86 @@ public class MetaApiClientImpl implements MetaApiClient {
     }
 
     @Override
+    public MessageResponse sendButtonMessage(String phoneNumberId, String to, String text,
+                                             java.util.List<String> buttonTitles, String accessToken) {
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+
+        java.util.List<Map<String, Object>> buttons = new java.util.ArrayList<>();
+        if (buttonTitles != null) {
+            int idx = 0;
+            for (String title : buttonTitles) {
+                if (title == null || title.isBlank()) continue;
+                String trimmed = title.trim();
+                if (trimmed.length() > 20) trimmed = trimmed.substring(0, 20); // Meta limit
+                buttons.add(Map.of(
+                        "type", "reply",
+                        "reply", Map.of("id", "btn_" + idx, "title", trimmed)
+                ));
+                idx++;
+                if (idx >= 3) break; // Meta allows max 3 buttons
+            }
+        }
+        if (buttons.isEmpty()) {
+            throw new MetaApiException("buttonMessage requires at least one non-blank button title", 400);
+        }
+
+        Map<String, Object> interactive = Map.of(
+                "type", "button",
+                "body", Map.of("text", text == null ? "" : text),
+                "action", Map.of("buttons", buttons)
+        );
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", "interactive",
+                "interactive", interactive
+        );
+        return executeWithRetry("sendButtonMessage", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    @Override
+    public MessageResponse sendMediaMessage(String phoneNumberId, String to, String mediaType,
+                                            String mediaUrl, String caption, String accessToken) {
+        if (mediaUrl == null || mediaUrl.isBlank()) {
+            throw new MetaApiException("mediaMessage requires a mediaUrl", 400);
+        }
+        String type = (mediaType == null || mediaType.isBlank()) ? "image" : mediaType.toLowerCase();
+        if (!java.util.Set.of("image", "video", "audio", "document").contains(type)) {
+            throw new MetaApiException("Unsupported mediaType: " + mediaType, 400);
+        }
+
+        Map<String, Object> media = new HashMap<>();
+        media.put("link", mediaUrl);
+        // audio doesn't accept caption per Meta spec
+        if (caption != null && !caption.isBlank() && !"audio".equals(type)) {
+            media.put("caption", caption);
+        }
+        Map<String, Object> body = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", type,
+                type, media
+        );
+
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+        return executeWithRetry("sendMediaMessage", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(body, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    @Override
     public String fetchUserEmail(String accessToken) {
         String url = graphUrl("/me?fields=email");
         try {

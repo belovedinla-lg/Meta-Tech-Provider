@@ -36,6 +36,7 @@ public class ActionExecutor {
     private final CustomerRepository customerRepository;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final com.smartx.metaprovider.repository.AppUserRepository appUserRepository;
     private final InboxEventPublisher inboxEventPublisher;
     private final ApiRequestRunner apiRequestRunner;
     private final ObjectMapper objectMapper;
@@ -100,6 +101,52 @@ public class ActionExecutor {
                 }
                 case "apiRequest" -> executeApiRequest(action, ctx);
 
+                case "buttonMessage" -> {
+                    String text = ctx.resolve((String) action.get("messageContent"));
+                    @SuppressWarnings("unchecked")
+                    java.util.List<String> rawBtns = (java.util.List<String>) action.get("buttons");
+                    java.util.List<String> btns = rawBtns == null
+                            ? java.util.List.of()
+                            : rawBtns.stream().map(ctx::resolve).toList();
+                    MessageResponse resp = metaApiClient.sendButtonMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), text, btns, ctx.accessToken());
+                    persistBotInteractive(ctx.event(), ctx.senderPhone(), text, btns, resp);
+                }
+
+                case "mediaMessage" -> {
+                    String url = ctx.resolve((String) action.get("mediaUrl"));
+                    String caption = ctx.resolve((String) action.get("caption"));
+                    String mediaType = inferMediaType(url);
+                    MessageResponse resp = metaApiClient.sendMediaMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), mediaType,
+                            url, caption, ctx.accessToken());
+                    persistBotMedia(ctx.event(), ctx.senderPhone(), mediaType, url, caption, resp);
+                }
+
+                case "delayWait" -> {
+                    long seconds = parseDelaySeconds(action);
+                    java.time.Instant resumeAt = java.time.Instant.now().plusSeconds(seconds);
+                    log.info("[FLOW_ENGINE] delayWait → resume at {}", resumeAt);
+                    // Stash resume timestamp where the engine can read it back.
+                    ctx.capturedVars().put("__resume_at__", resumeAt.toString());
+                    result[0] = ActionResult.PAUSE;
+                }
+
+                case "assignAgent" -> assignAgent(action, ctx);
+
+                case "tagUser" -> tagUser(action, ctx);
+
+                case "captureEmailPhone" -> {
+                    String type2 = ((String) action.getOrDefault("captureType", "details")).toLowerCase();
+                    String prompt = ctx.resolve((String) action.getOrDefault(
+                            "promptMessage",
+                            "Please share your " + type2 + ":"));
+                    MessageResponse resp = metaApiClient.sendTextMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), prompt, ctx.accessToken());
+                    persistBotText(ctx.event(), ctx.senderPhone(), prompt, resp);
+                    result[0] = ActionResult.PAUSE;
+                }
+
                 case "condition" -> {
                     String expr = (String) action.get("condition");
                     boolean truthy = evaluateCondition(expr, ctx);
@@ -157,6 +204,72 @@ public class ActionExecutor {
                 .findTopByCustomerOrderByCreatedAtDesc(event.getCustomer())
                 .map(t -> t.getAccessToken())
                 .orElse(null);
+    }
+
+    /** Parse {duration, unit} into seconds. Defaults: duration=0, unit=seconds. */
+    private static long parseDelaySeconds(Map<String, Object> action) {
+        Object dur = action.get("duration");
+        long n;
+        try {
+            if (dur instanceof Number num) n = num.longValue();
+            else if (dur instanceof String s && !s.isBlank()) n = Long.parseLong(s.trim());
+            else n = 0;
+        } catch (NumberFormatException e) { n = 0; }
+        String unit = ((String) action.getOrDefault("unit", "seconds")).toLowerCase();
+        return switch (unit) {
+            case "minutes", "minute", "min" -> n * 60;
+            case "hours",   "hour",   "hr"  -> n * 3600;
+            case "days",    "day"           -> n * 86400;
+            default -> n;
+        };
+    }
+
+    /** Heuristic media-type inference from URL extension. */
+    private static String inferMediaType(String url) {
+        if (url == null) return "image";
+        String lower = url.toLowerCase();
+        int q = lower.indexOf('?');
+        if (q >= 0) lower = lower.substring(0, q);
+        if (lower.endsWith(".mp4") || lower.endsWith(".3gp")) return "video";
+        if (lower.endsWith(".mp3") || lower.endsWith(".ogg") || lower.endsWith(".aac") || lower.endsWith(".amr")) return "audio";
+        if (lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx")
+                || lower.endsWith(".xls") || lower.endsWith(".xlsx") || lower.endsWith(".ppt")
+                || lower.endsWith(".pptx") || lower.endsWith(".txt") || lower.endsWith(".csv")) return "document";
+        return "image";
+    }
+
+    /** Look up the conversation, set assignedAgent, flip bot_handling off, publish. */
+    private void assignAgent(Map<String, Object> action, FlowRunContext ctx) {
+        String agentRef = ctx.resolve((String) action.get("agentId"));
+        if (agentRef == null || agentRef.isBlank()) {
+            log.warn("[FLOW_ENGINE] assignAgent skipped: no agentId");
+            return;
+        }
+        var agentOpt = appUserRepository.findByEmail(agentRef.toLowerCase());
+        if (agentOpt.isEmpty()) {
+            log.warn("[FLOW_ENGINE] assignAgent: no user with email={}", agentRef);
+            return;
+        }
+        var conv = ctx.conversation();
+        conv.setAssignedAgent(agentOpt.get());
+        conv.setBotHandling(false);
+        conversationRepository.save(conv);
+        inboxEventPublisher.publishConversationUpdated(conv);
+        log.info("[FLOW_ENGINE] assignAgent → {} for conversation {}", agentRef, conv.getId());
+    }
+
+    /** Add a tag to the conversation (deduplicated). */
+    private void tagUser(Map<String, Object> action, FlowRunContext ctx) {
+        String tag = ctx.resolve((String) action.get("tagName"));
+        if (tag == null || tag.isBlank()) return;
+        var conv = ctx.conversation();
+        if (conv.getTags() == null) conv.setTags(new java.util.ArrayList<>());
+        if (!conv.getTags().contains(tag)) {
+            conv.getTags().add(tag);
+            conversationRepository.save(conv);
+            inboxEventPublisher.publishConversationUpdated(conv);
+            log.info("[FLOW_ENGINE] tagUser → +{} for conversation {}", tag, conv.getId());
+        }
     }
 
     /**
@@ -300,5 +413,40 @@ public class ActionExecutor {
             // Persistence is best-effort: the customer already received the WhatsApp message.
             log.warn("[FLOW_ENGINE] Failed to persist BOT_OUTBOUND message: {}", e.getMessage());
         }
+    }
+
+    private void persistBotInteractive(WebhookEvent event, String contactPhone, String text,
+                                       java.util.List<String> buttonTitles, MessageResponse resp) {
+        Map<String, Object> content = Map.of(
+                "messaging_product", "whatsapp",
+                "to", contactPhone,
+                "type", "interactive",
+                "interactive", Map.of(
+                        "type", "button",
+                        "body", Map.of("text", text == null ? "" : text),
+                        "action", Map.of("buttons", buttonTitles == null ? java.util.List.of() : buttonTitles)));
+        String summary = (text == null ? "" : text)
+                + " [" + String.join(" / ", buttonTitles == null ? java.util.List.of() : buttonTitles) + "]";
+        persistBotMessage(event, contactPhone, MessageType.INTERACTIVE, content, summary, resp);
+    }
+
+    private void persistBotMedia(WebhookEvent event, String contactPhone, String mediaType,
+                                 String mediaUrl, String caption, MessageResponse resp) {
+        Map<String, Object> media = caption != null && !caption.isBlank()
+                ? Map.of("link", mediaUrl, "caption", caption)
+                : Map.of("link", mediaUrl);
+        Map<String, Object> content = Map.of(
+                "messaging_product", "whatsapp",
+                "to", contactPhone,
+                "type", mediaType,
+                mediaType, media);
+        MessageType t = switch (mediaType) {
+            case "video" -> MessageType.VIDEO;
+            case "audio" -> MessageType.AUDIO;
+            case "document" -> MessageType.DOCUMENT;
+            default -> MessageType.IMAGE;
+        };
+        String summary = "[" + mediaType + "] " + (caption == null ? mediaUrl : caption);
+        persistBotMessage(event, contactPhone, t, content, summary, resp);
     }
 }
