@@ -223,6 +223,77 @@ public class MetaApiClientImpl implements MetaApiClient {
     }
 
     @Override
+    public MessageResponse sendListMessage(String phoneNumberId, String to, String body,
+                                           String buttonLabel, java.util.List<String> rowTitles,
+                                           String accessToken) {
+        if (rowTitles == null || rowTitles.isEmpty()) {
+            throw new MetaApiException("listMessage requires at least one row", 400);
+        }
+
+        String trigger = (buttonLabel == null || buttonLabel.isBlank()) ? "Choose" : buttonLabel.trim();
+        if (trigger.length() > 20) trigger = trigger.substring(0, 20); // Meta limit
+
+        java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        int idx = 0;
+        for (String title : rowTitles) {
+            if (title == null || title.isBlank()) continue;
+            String t = title.trim();
+            if (t.length() > 24) t = t.substring(0, 24); // Meta row title limit
+            rows.add(Map.of("id", "row_" + idx, "title", t));
+            idx++;
+            if (idx >= 10) break; // Meta cap
+        }
+
+        Map<String, Object> interactive = Map.of(
+                "type", "list",
+                "body", Map.of("text", body == null ? "" : body),
+                "action", Map.of(
+                        "button", trigger,
+                        "sections", java.util.List.of(Map.of("rows", rows))
+                )
+        );
+        Map<String, Object> payload = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", "interactive",
+                "interactive", interactive
+        );
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+        return executeWithRetry("sendListMessage", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(payload, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    @Override
+    public MessageResponse sendLocationRequest(String phoneNumberId, String to, String prompt, String accessToken) {
+        Map<String, Object> interactive = Map.of(
+                "type", "location_request_message",
+                "body", Map.of("text", prompt == null ? "Please share your location" : prompt),
+                "action", Map.of("name", "send_location")
+        );
+        Map<String, Object> payload = Map.of(
+                "messaging_product", "whatsapp",
+                "to", to,
+                "type", "interactive",
+                "interactive", interactive
+        );
+        String url = graphUrl("/" + phoneNumberId + "/messages");
+        return executeWithRetry("sendLocationRequest", () -> {
+            ResponseEntity<String> response = restTemplate.postForEntity(url, buildJsonRequest(payload, accessToken), String.class);
+            JsonNode node = objectMapper.readTree(response.getBody());
+            MessageResponse mr = new MessageResponse();
+            mr.setMessageId(node.path("messages").path(0).path("id").asText());
+            mr.setStatus("sent");
+            return mr;
+        }, true);
+    }
+
+    @Override
     public String fetchUserEmail(String accessToken) {
         String url = graphUrl("/me?fields=email");
         try {

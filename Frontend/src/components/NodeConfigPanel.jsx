@@ -20,7 +20,9 @@ const FIELD_CONFIGS = {
     { key: 'caption', label: 'Caption', type: 'text', placeholder: 'Optional caption...' },
   ],
   listMessage: [
-    { key: 'listItems', label: 'List Items', type: 'listItems' },
+    { key: 'messageContent', label: 'Message Body', type: 'textarea', placeholder: 'Pick an option below…' },
+    { key: 'buttonLabel', label: 'Trigger button label', type: 'text', placeholder: 'View options' },
+    { key: 'items', label: 'List items (one per line, max 10)', type: 'textarea', placeholder: 'Pizza\nBurger\nSalad' },
   ],
   templateMessage: [
     { key: 'templateName', label: 'Template Name', type: 'text', placeholder: 'e.g. welcome_message' },
@@ -60,6 +62,7 @@ const FIELD_CONFIGS = {
   ],
   locationPicker: [
     { key: 'promptMessage', label: 'Prompt Message', type: 'textarea', placeholder: 'Please share your location' },
+    { key: 'variableName', label: 'Save location to variable', type: 'text', placeholder: 'e.g. user_location' },
   ],
 }
 

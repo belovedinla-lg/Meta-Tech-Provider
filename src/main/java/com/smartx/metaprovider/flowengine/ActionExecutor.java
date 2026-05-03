@@ -136,6 +136,29 @@ public class ActionExecutor {
 
                 case "tagUser" -> tagUser(action, ctx);
 
+                case "listMessage" -> {
+                    String body = ctx.resolve((String) action.get("messageContent"));
+                    String btnLabel = ctx.resolve((String) action.get("buttonLabel"));
+                    String rawItems = ctx.resolve((String) action.get("items"));
+                    java.util.List<String> rows = rawItems == null
+                            ? java.util.List.of()
+                            : java.util.Arrays.stream(rawItems.split("\\R"))
+                                    .map(String::trim).filter(s -> !s.isBlank()).toList();
+                    MessageResponse resp = metaApiClient.sendListMessage(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(),
+                            body, btnLabel, rows, ctx.accessToken());
+                    persistBotInteractive(ctx.event(), ctx.senderPhone(), body, rows, resp);
+                }
+
+                case "locationPicker" -> {
+                    String prompt = ctx.resolve((String) action.get("promptMessage"));
+                    if (prompt == null || prompt.isBlank()) prompt = "Please share your location";
+                    MessageResponse resp = metaApiClient.sendLocationRequest(
+                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), prompt, ctx.accessToken());
+                    persistBotText(ctx.event(), ctx.senderPhone(), "[location request] " + prompt, resp);
+                    result[0] = ActionResult.PAUSE;
+                }
+
                 case "captureEmailPhone" -> {
                     String type2 = ((String) action.getOrDefault("captureType", "details")).toLowerCase();
                     String prompt = ctx.resolve((String) action.getOrDefault(

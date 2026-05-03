@@ -53,4 +53,18 @@ public interface MetaApiClient {
      */
     MessageResponse sendMediaMessage(String phoneNumberId, String to, String mediaType,
                                      String mediaUrl, String caption, String accessToken);
+
+    /**
+     * Send an interactive list message. v1 puts every row in a single section.
+     * Meta caps the trigger label at 20 chars and total rows at 10.
+     */
+    MessageResponse sendListMessage(String phoneNumberId, String to, String body,
+                                    String buttonLabel, java.util.List<String> rowTitles,
+                                    String accessToken);
+
+    /**
+     * Send a "share your location" interactive prompt. The user's reply arrives as
+     * a webhook with messages[0].location.{latitude,longitude,name?,address?}.
+     */
+    MessageResponse sendLocationRequest(String phoneNumberId, String to, String prompt, String accessToken);
 }

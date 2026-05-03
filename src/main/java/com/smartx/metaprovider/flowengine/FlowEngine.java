@@ -145,7 +145,7 @@ public class FlowEngine {
     }
 
     private void captureAnswerAndResume(FlowRun run, WebhookEvent event) {
-        String answer = extractTextBody(event);
+        Object answer = extractAnswerValue(event);
         if (run.getAwaitingVarName() != null && answer != null) {
             run.getCapturedVars().put(run.getAwaitingVarName(), answer);
         }
@@ -288,6 +288,34 @@ public class FlowEngine {
                     .path("changes").path(0)
                     .path("value").path("messages").path(0)
                     .path("from").asText(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Pull whatever the user just sent into a value suitable for capturedVars.
+     *  - text / button / interactive  → String
+     *  - location                     → Map { latitude, longitude, name?, address? }
+     *  - other (image, audio, ...)    → null (caller leaves the var unchanged)
+     */
+    private Object extractAnswerValue(WebhookEvent event) {
+        try {
+            JsonNode msg = objectMapper.valueToTree(event.getPayload())
+                    .path("entry").path(0)
+                    .path("changes").path(0)
+                    .path("value").path("messages").path(0);
+            String type = msg.path("type").asText("");
+            if ("location".equals(type)) {
+                JsonNode loc = msg.path("location");
+                java.util.Map<String, Object> out = new java.util.HashMap<>();
+                if (loc.has("latitude"))  out.put("latitude",  loc.path("latitude").asDouble());
+                if (loc.has("longitude")) out.put("longitude", loc.path("longitude").asDouble());
+                if (loc.has("name"))      out.put("name",      loc.path("name").asText(null));
+                if (loc.has("address"))   out.put("address",   loc.path("address").asText(null));
+                return out;
+            }
+            return extractTextBody(event);
         } catch (Exception e) {
             return null;
         }
