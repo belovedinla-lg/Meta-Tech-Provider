@@ -54,10 +54,19 @@ const useOnboardingStore = create((set, get) => ({
 
     // code is dispatched immediately and then discarded — never stored
     try {
-      await onboardingService.submitCallback(payload)
+      const res = await onboardingService.submitCallback(payload)
 
       // 2xx success
       localStorage.setItem('smartx_onboarding_status', 'IN_PROGRESS')
+
+      // Invited owners get a refreshed JWT scoped to the just-attached WABA so
+      // their session reflects the new wabaId without a forced re-login.
+      const refreshedToken = res?.data?.refreshedToken
+      if (refreshedToken) {
+        localStorage.setItem('smartx_auth_token', refreshedToken)
+        if (wabaId) localStorage.setItem('smartx_waba_id', wabaId)
+      }
+
       set({ onboardingStatus: 'IN_PROGRESS', isLoading: false })
     } catch (error) {
       if (error.response?.status === 409) {

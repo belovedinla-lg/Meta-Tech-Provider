@@ -53,6 +53,15 @@ public class InvitationService {
     }
 
     /**
+     * Invite an owner for a customer that doesn't have a WABA yet. The new AppUser is
+     * linked to the customer (customer_id set) but their waba_id stays null until the
+     * owner completes embedded signup, which attaches a WABA to this customer row.
+     */
+    public InvitationResult createOwnerInvitationForCustomer(Customer customer, String email) {
+        return createUserAndInvitation(UserRole.WABA_OWNER, customer.getWabaId(), customer, email);
+    }
+
+    /**
      * Creates an inactive WABA_AGENT user for the same WABA as the calling owner and
      * dispatches an invitation email.
      */

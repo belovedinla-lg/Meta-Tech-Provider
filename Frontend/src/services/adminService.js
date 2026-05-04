@@ -28,10 +28,18 @@ api.interceptors.response.use(
 export const adminService = {
   listCustomers: (page = 0, size = 20) =>
     api.get(`/api/v1/admin/customers?page=${page}&size=${size}&sort=createdAt,desc`),
+  createCustomer: (businessName, ownerEmail) =>
+    api.post('/api/v1/admin/customers', { businessName, ownerEmail }),
   inviteOwner: (wabaId, email) =>
     api.post(`/api/v1/admin/customers/${wabaId}/invite-owner`, { email }),
   resubscribeWebhook: (wabaId) =>
     api.post(`/api/v1/admin/customers/${wabaId}/resubscribe-webhook`),
   refreshBusinessName: (wabaId) =>
     api.post(`/api/v1/admin/customers/${wabaId}/refresh-business-name`),
+  impersonate: (wabaId) =>
+    api.post(`/api/v1/admin/customers/${wabaId}/impersonate`),
+  stopImpersonation: (eventId) =>
+    api.post(`/api/v1/admin/impersonations/${eventId}/stop`),
+  listImpersonations: () =>
+    api.get('/api/v1/admin/impersonations'),
 }
