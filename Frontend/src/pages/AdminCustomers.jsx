@@ -203,6 +203,24 @@ export default function AdminCustomers() {
   const [error, setError] = useState(null)
   const [inviteFor, setInviteFor] = useState(null)
   const [showCreate, setShowCreate] = useState(false)
+
+  async function handleTestEmail() {
+    const to = prompt('Send a test email to which address?')
+    if (!to) return
+    try {
+      const res = await adminService.sendTestEmail(to.trim())
+      const { ok, statusCode, message } = res.data ?? {}
+      if (ok) {
+        alert(`✓ Sent (HTTP ${statusCode}). Check the inbox at ${to}.`)
+      } else if (statusCode === -2) {
+        alert(`SendGrid not configured. Set SENDGRID_API_KEY in .env and restart.`)
+      } else {
+        alert(`✗ Send failed (status ${statusCode}): ${message}`)
+      }
+    } catch (e) {
+      alert(`Request failed: ${e.response?.data?.message ?? e.message}`)
+    }
+  }
   const [resubBusy, setResubBusy] = useState(null) // wabaId being resubscribed
   const [resubMsg, setResubMsg] = useState('')
 
@@ -295,6 +313,13 @@ export default function AdminCustomers() {
               style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}
             >
               + New customer
+            </button>
+            <button
+              onClick={handleTestEmail}
+              className="text-sm text-gray-600 hover:text-gray-900 font-medium"
+              title="Verify SendGrid is wired"
+            >
+              Test email
             </button>
             <Link to="/admin/impersonations" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
               Audit log →

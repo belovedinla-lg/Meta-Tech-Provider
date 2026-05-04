@@ -26,6 +26,7 @@ public class AdminController {
     private final com.smartx.metaprovider.meta.MetaApiClient metaApiClient;
     private final com.smartx.metaprovider.security.JwtTokenProvider jwtTokenProvider;
     private final com.smartx.metaprovider.repository.ImpersonationEventRepository impersonationEventRepository;
+    private final com.smartx.metaprovider.security.EmailService emailService;
 
     @GetMapping("/customers")
     @PreAuthorize("hasRole('ADMIN')")
@@ -215,6 +216,28 @@ public class AdminController {
     public record CreateCustomerResponse(
             java.util.UUID id, String businessName, String status,
             String inviteLink, boolean emailSent) {}
+
+    /**
+     * Send a one-off test email so admins can verify SendGrid config without
+     * triggering a real invite or password reset.
+     */
+    @PostMapping("/test-email")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<java.util.Map<String, Object>> sendTestEmail(
+            @RequestBody java.util.Map<String, String> body) {
+        String to = body == null ? null : body.get("to");
+        if (to == null || to.isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "to is required");
+        }
+        var result = emailService.sendTestEmail(to.trim());
+        boolean ok = result.statusCode() >= 200 && result.statusCode() < 300;
+        log.info("[ADMIN] test email to={} result={}", to, result.statusCode());
+        return ResponseEntity.ok(java.util.Map.of(
+                "ok", ok,
+                "statusCode", result.statusCode(),
+                "message", result.message() == null ? "" : result.message()));
+    }
 
     @PostMapping("/customers/{wabaId}/invite-owner")
     @PreAuthorize("hasRole('ADMIN')")

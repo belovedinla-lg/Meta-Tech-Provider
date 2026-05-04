@@ -46,7 +46,16 @@ public class AppProperties {
 
     @Data
     public static class Email {
+        // SendGrid (used when sendgridApiKey is set and smtpHost is blank).
         private String sendgridApiKey;
+        // SMTP fallback (Gmail / Workspace / any provider). Used when smtpHost is set.
+        private String smtpHost;
+        private int smtpPort = 587;
+        private String smtpUsername;
+        private String smtpPassword;
+        /** STARTTLS for 587 (Gmail), implicit SSL for 465. */
+        private boolean smtpStartTls = true;
+        // Common
         private String fromAddress = "no-reply@smartxtech.co";
         private String fromName = "SmartX";
     }
