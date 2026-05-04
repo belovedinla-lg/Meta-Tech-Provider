@@ -1,0 +1,1 @@
+ALTER TABLE customer ADD COLUMN fb_email VARCHAR(255);

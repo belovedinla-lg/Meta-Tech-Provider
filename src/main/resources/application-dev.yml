@@ -1,0 +1,44 @@
+server:
+  port: 8082  
+  
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5433/smartx_dev   # ← 5433
+    username: smartx
+    password: smartx
+  flyway:
+    enabled: true
+    url: jdbc:postgresql://127.0.0.1:5433/smartx_dev   # ← 5433
+    user: smartx
+    password: smartx
+  jpa:
+    show-sql: true
+
+app:
+  meta:
+    app-id: ${META_APP_ID:placeholder}
+    app-secret: ${META_APP_SECRET:placeholder}
+    config-id: ${META_CONFIG_ID:placeholder}
+    graph-api-version: ${GRAPH_API_VERSION:v19.0}
+    webhook-verify-token: ${WEBHOOK_VERIFY_TOKEN:smartx-webhook-verify-token}
+    webhook-url: ${WEBHOOK_URL:http://localhost:8082/api/v1/webhooks/meta}
+  security:
+    jwt-secret: ${JWT_SECRET:smartx-jwt-secret-key-change-in-production-2024}
+    jwt-expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD:admin123}
+  encryption:
+    token-key: ${TOKEN_ENCRYPTION_KEY:P5AKwMg1jQ9Zig8ZplkjZiAJ8rBux2AZTv2/XNp3b40=}
+  features:
+    embedded-signup-enabled: true
+    flow-builder-enabled: true
+  email:
+    sendgrid-api-key: ${SENDGRID_API_KEY:}
+    from-address: ${MAIL_FROM_ADDRESS:no-reply@smartxtech.co}
+    from-name: ${MAIL_FROM_NAME:SmartX}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:https://localhost:5173}
+
+logging:
+  level:
+    com.smartx: DEBUG
