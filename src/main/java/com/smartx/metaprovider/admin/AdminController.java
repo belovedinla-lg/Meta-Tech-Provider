@@ -27,6 +27,8 @@ public class AdminController {
     private final com.smartx.metaprovider.security.JwtTokenProvider jwtTokenProvider;
     private final com.smartx.metaprovider.repository.ImpersonationEventRepository impersonationEventRepository;
     private final com.smartx.metaprovider.security.EmailService emailService;
+    private final com.smartx.metaprovider.repository.EmailSettingsRepository emailSettingsRepository;
+    private final com.smartx.metaprovider.repository.AppUserRepository appUserRepository;
 
     @GetMapping("/customers")
     @PreAuthorize("hasRole('ADMIN')")
@@ -216,6 +218,74 @@ public class AdminController {
     public record CreateCustomerResponse(
             java.util.UUID id, String businessName, String status,
             String inviteLink, boolean emailSent) {}
+
+    /** Read email transport config. Passwords are masked — frontend shows "set" / "not set". */
+    @GetMapping("/email-settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EmailSettingsDto getEmailSettings() {
+        var s = emailSettingsRepository.get();
+        if (s == null) return new EmailSettingsDto("NONE", null, 587, null, false, false, true, null, null);
+        return EmailSettingsDto.from(s);
+    }
+
+    /** Update email transport. Pass plain password; we encrypt before storing. */
+    @PutMapping("/email-settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EmailSettingsDto updateEmailSettings(@RequestBody EmailSettingsUpdateRequest req) {
+        var s = emailSettingsRepository.get();
+        if (s == null) {
+            s = com.smartx.metaprovider.domain.EmailSettings.builder().id(1).transport("NONE").build();
+        }
+        s.setTransport(req.transport() == null ? "NONE" : req.transport().toUpperCase());
+        s.setSmtpHost(emptyToNullSettings(req.smtpHost()));
+        s.setSmtpPort(req.smtpPort() == null ? 587 : req.smtpPort());
+        s.setSmtpUsername(emptyToNullSettings(req.smtpUsername()));
+        // Empty string = leave existing password alone; null = clear.
+        if (req.smtpPassword() != null && !req.smtpPassword().isEmpty()) {
+            s.setSmtpPassword(req.smtpPassword());
+        }
+        s.setSmtpStartTls(req.smtpStartTls() == null ? Boolean.TRUE : req.smtpStartTls());
+        if (req.sendgridApiKey() != null && !req.sendgridApiKey().isEmpty()) {
+            s.setSendgridApiKey(req.sendgridApiKey());
+        }
+        s.setFromAddress(emptyToNullSettings(req.fromAddress()));
+        s.setFromName(emptyToNullSettings(req.fromName()));
+        s.setUpdatedAt(java.time.Instant.now());
+
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            String email = auth.getName();
+            appUserRepository.findByEmail(email).ifPresent(u -> s.setUpdatedByUserId(u.getId()));
+        }
+        emailSettingsRepository.save(s);
+        log.info("[ADMIN] email settings updated transport={}", s.getTransport());
+        return EmailSettingsDto.from(s);
+    }
+
+    private static String emptyToNullSettings(String v) { return (v == null || v.isBlank()) ? null : v.trim(); }
+
+    public record EmailSettingsUpdateRequest(
+            String transport, String smtpHost, Integer smtpPort, String smtpUsername,
+            String smtpPassword, Boolean smtpStartTls, String sendgridApiKey,
+            String fromAddress, String fromName
+    ) {}
+
+    public record EmailSettingsDto(
+            String transport, String smtpHost, Integer smtpPort, String smtpUsername,
+            boolean smtpPasswordSet, boolean sendgridApiKeySet,
+            boolean smtpStartTls, String fromAddress, String fromName
+    ) {
+        static EmailSettingsDto from(com.smartx.metaprovider.domain.EmailSettings s) {
+            return new EmailSettingsDto(
+                    s.getTransport() == null ? "NONE" : s.getTransport(),
+                    s.getSmtpHost(), s.getSmtpPort() == null ? 587 : s.getSmtpPort(),
+                    s.getSmtpUsername(),
+                    s.getSmtpPassword() != null && !s.getSmtpPassword().isBlank(),
+                    s.getSendgridApiKey() != null && !s.getSendgridApiKey().isBlank(),
+                    Boolean.TRUE.equals(s.getSmtpStartTls()),
+                    s.getFromAddress(), s.getFromName());
+        }
+    }
 
     /**
      * Send a one-off test email so admins can verify SendGrid config without

@@ -44,4 +44,8 @@ export const adminService = {
     api.get('/api/v1/admin/impersonations'),
   sendTestEmail: (to) =>
     api.post('/api/v1/admin/test-email', { to }),
+  getEmailSettings: () =>
+    api.get('/api/v1/admin/email-settings'),
+  updateEmailSettings: (payload) =>
+    api.put('/api/v1/admin/email-settings', payload),
 }

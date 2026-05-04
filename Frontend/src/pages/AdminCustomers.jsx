@@ -314,13 +314,9 @@ export default function AdminCustomers() {
             >
               + New customer
             </button>
-            <button
-              onClick={handleTestEmail}
-              className="text-sm text-gray-600 hover:text-gray-900 font-medium"
-              title="Verify SendGrid is wired"
-            >
-              Test email
-            </button>
+            <Link to="/admin/settings" className="text-sm text-gray-600 hover:text-gray-900 font-medium">
+              Settings
+            </Link>
             <Link to="/admin/impersonations" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
               Audit log →
             </Link>

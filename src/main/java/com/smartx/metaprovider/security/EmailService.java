@@ -50,7 +50,7 @@ public class EmailService {
     }
 
     public TestResult sendTestEmail(String toEmail) {
-        AppProperties.Email cfg = appProperties.getEmail();
+        AppProperties.Email cfg = effectiveConfig();
         String mode = pickMode(cfg);
         if ("NONE".equals(mode)) {
             return new TestResult(-2, "Neither SMTP nor SendGrid configured");
@@ -73,7 +73,7 @@ public class EmailService {
     public record TestResult(int statusCode, String message) {}
 
     private boolean send(String toEmail, String subject, String html, String fallbackLog) {
-        AppProperties.Email cfg = appProperties.getEmail();
+        AppProperties.Email cfg = effectiveConfig();
         String mode = pickMode(cfg);
         if ("NONE".equals(mode)) {
             log.info("Email transport not configured; skipping send to {}. {}", toEmail, fallbackLog);
