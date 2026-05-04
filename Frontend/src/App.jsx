@@ -21,6 +21,7 @@ import GeofencesPage from './pages/GeofencesPage'
 import ApiKeysPage from './pages/ApiKeysPage'
 import ApiDocsPage from './pages/ApiDocsPage'
 import ImpersonationLogPage from './pages/ImpersonationLogPage'
+import AdminSettingsPage from './pages/AdminSettingsPage'
 
 function NotFound() {
   return (
@@ -52,6 +53,7 @@ function App() {
           <Route path="/onboarding/status" element={<OnboardingStatusPage />} />
           <Route path="/admin/customers" element={<AdminCustomers />} />
           <Route path="/admin/impersonations" element={<ImpersonationLogPage />} />
+          <Route path="/admin/settings" element={<AdminSettingsPage />} />
           <Route element={<AdminBlock />}>
             <Route element={<OnboardingGuard />}>
               <Route path="/flows" element={<WorkflowList />} />
