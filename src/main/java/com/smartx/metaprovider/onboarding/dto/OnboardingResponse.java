@@ -17,4 +17,11 @@ public class OnboardingResponse {
     // Admin-only fields
     private String errorDetail;
     private Integer retryCount;
+    /**
+     * For invited owners completing embedded signup: a fresh JWT scoped to the
+     * newly attached WABA. Frontend swaps this in so subsequent calls carry the
+     * right wabaId without forcing a re-login. Null for self-service signups
+     * (their existing JWT already has the wabaId).
+     */
+    private String refreshedToken;
 }

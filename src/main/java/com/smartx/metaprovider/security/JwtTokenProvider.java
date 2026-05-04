@@ -36,6 +36,27 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    /**
+     * Mint a short-lived (1-hour) token an admin can use to impersonate the owner
+     * of a given WABA. Subject stays the admin's email so audit logs show the
+     * real actor; we add roles=WABA_OWNER + the target wabaId so the impersonator
+     * can do everything an owner can. The "impersonating" + "originalSub" claims
+     * let the UI render a banner and let backend code distinguish if needed.
+     */
+    public String generateImpersonationToken(String adminEmail, String targetWabaId) {
+        long oneHourMs = 60L * 60L * 1000L;
+        return Jwts.builder()
+                .subject(adminEmail)
+                .claim("roles", List.of("WABA_OWNER"))
+                .claim("wabaId", targetWabaId)
+                .claim("impersonating", true)
+                .claim("originalSub", adminEmail)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + oneHourMs))
+                .signWith(signingKey)
+                .compact();
+    }
+
     public Claims extractClaims(String token) {
         return Jwts.parser()
                 .verifyWith(signingKey)

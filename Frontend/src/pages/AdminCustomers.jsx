@@ -3,6 +3,95 @@ import { Link, useNavigate } from 'react-router-dom'
 import { adminService } from '../services/adminService'
 import UserMenu from '../components/UserMenu'
 
+/**
+ * Admin creates a fresh customer record + invites a primary owner. The owner
+ * accepts the invite, sets a password, runs embedded signup which attaches a
+ * WABA to this customer.
+ */
+function CreateCustomerModal({ onClose, onCreated }) {
+  const [businessName, setBusinessName] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [inviteLink, setInviteLink] = useState('')
+  const [emailSent, setEmailSent] = useState(false)
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const res = await adminService.createCustomer(businessName.trim(), ownerEmail.trim())
+      setInviteLink(res.data?.inviteLink ?? '')
+      setEmailSent(Boolean(res.data?.emailSent))
+      onCreated?.()
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Failed to create')
+    } finally {
+      setLoading(false)
+    }
+  }
+  function copyLink() {
+    navigator.clipboard.writeText(inviteLink)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-1">New customer</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Creates a customer in <strong>CREATED</strong> state and invites the primary owner.
+          They'll log in and run embedded signup to attach a WhatsApp Business Account.
+        </p>
+
+        {!inviteLink ? (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Business name</label>
+              <input
+                type="text" value={businessName} onChange={(e) => setBusinessName(e.target.value)} required autoFocus
+                placeholder="Acme Corp"
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Owner email</label>
+              <input
+                type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} required
+                placeholder="owner@acme.com"
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+              <p className="text-[10px] text-gray-400 mt-1">They'll get an email link to set their password and complete signup.</p>
+            </div>
+            {error && <div className="bg-red-50 border border-red-200 rounded-md px-3 py-2 text-sm text-red-700">{typeof error === 'string' ? error : JSON.stringify(error)}</div>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">Cancel</button>
+              <button type="submit" disabled={loading} className="px-4 py-2 text-sm text-white rounded-md disabled:opacity-60" style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}>
+                {loading ? 'Creating…' : 'Create + invite'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            <div className={`border rounded-md px-3 py-2 text-sm ${emailSent ? 'bg-green-50 border-green-200 text-green-700' : 'bg-yellow-50 border-yellow-200 text-yellow-800'}`}>
+              {emailSent
+                ? `Customer created. Invitation sent to ${ownerEmail}.`
+                : 'Customer created. SendGrid not configured — share this invite link manually:'}
+            </div>
+            <div className="bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-xs text-gray-700 font-mono break-all">
+              {inviteLink}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={copyLink} className="px-4 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">Copy link</button>
+              <button onClick={onClose} className="px-4 py-2 text-sm text-white rounded-md" style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}>Done</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function InviteOwnerModal({ wabaId, businessName, prefillEmail, onClose, onInvited }) {
   const [email, setEmail] = useState(prefillEmail ?? '')
   const [loading, setLoading] = useState(false)
@@ -113,6 +202,7 @@ export default function AdminCustomers() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [inviteFor, setInviteFor] = useState(null)
+  const [showCreate, setShowCreate] = useState(false)
   const [resubBusy, setResubBusy] = useState(null) // wabaId being resubscribed
   const [resubMsg, setResubMsg] = useState('')
 
@@ -137,6 +227,25 @@ export default function AdminCustomers() {
       setResubMsg(`Failed: ${e.response?.data?.message ?? e.message}`)
     } finally {
       setResubBusy(null)
+    }
+  }
+
+  async function handleImpersonate(c) {
+    if (!confirm(`Impersonate ${c.businessName || c.wabaId}? You'll see the platform as if you're their owner. Click "Stop impersonation" in the banner to return.`)) return
+    try {
+      const res = await adminService.impersonate(c.wabaId)
+      const token = res.data?.token
+      const eventId = res.data?.eventId
+      if (!token) throw new Error('No token returned')
+      // Save admin token aside; swap in the impersonation token; remember the audit id.
+      const adminToken = localStorage.getItem('smartx_auth_token')
+      if (adminToken) localStorage.setItem('smartx_admin_token', adminToken)
+      localStorage.setItem('smartx_auth_token', token)
+      if (eventId) localStorage.setItem('smartx_impersonation_event_id', eventId)
+      // Hard reload so every page (including websockets) picks up the new identity.
+      window.location.href = '/flows'
+    } catch (e) {
+      alert(`Impersonate failed: ${e.response?.data?.message ?? e.message}`)
     }
   }
 
@@ -180,8 +289,15 @@ export default function AdminCustomers() {
             <p className="text-sm text-gray-500 mt-1">All WABAs onboarded through this platform</p>
           </div>
           <div className="flex items-center gap-4">
-            <Link to="/flows" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
-              ← Back to flows
+            <button
+              onClick={() => setShowCreate(true)}
+              className="px-3 py-1.5 text-sm font-semibold text-white rounded-lg shadow-sm"
+              style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}
+            >
+              + New customer
+            </button>
+            <Link to="/admin/impersonations" className="text-sm text-purple-600 hover:text-purple-700 font-medium">
+              Audit log →
             </Link>
             <UserMenu />
           </div>
@@ -231,6 +347,13 @@ export default function AdminCustomers() {
                   <td className="px-4 py-3 text-gray-600">{formatDate(c.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-3">
+                      <button
+                        onClick={() => handleImpersonate(c)}
+                        className="text-xs font-medium text-purple-600 hover:text-purple-800"
+                        title="View the platform as this customer's owner for an hour"
+                      >
+                        Impersonate
+                      </button>
                       <button
                         onClick={() => handleRefreshName(c)}
                         disabled={resubBusy === c.wabaId}
@@ -288,6 +411,18 @@ export default function AdminCustomers() {
           businessName={inviteFor.businessName}
           prefillEmail={inviteFor.fbEmail}
           onClose={() => setInviteFor(null)}
+        />
+      )}
+
+      {showCreate && (
+        <CreateCustomerModal
+          onClose={() => setShowCreate(false)}
+          onCreated={() => {
+            // Refresh the list so the new row appears immediately.
+            adminService.listCustomers(0, 20).then((res) => {
+              setCustomers(res.data.content ?? [])
+            }).catch(() => {})
+          }}
         />
       )}
     </div>

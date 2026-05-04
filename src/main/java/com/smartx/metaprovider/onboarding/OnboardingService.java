@@ -31,6 +31,8 @@ public class OnboardingService {
     private final OnboardingRecordRepository onboardingRecordRepository;
     private final OnboardingEventLogRepository onboardingEventLogRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final com.smartx.metaprovider.repository.AppUserRepository appUserRepository;
+    private final com.smartx.metaprovider.security.JwtTokenProvider jwtTokenProvider;
     private final MetaApiClient metaApiClient;
     private final AppProperties appProperties;
 
@@ -56,14 +58,11 @@ public class OnboardingService {
             }
         }
 
-        // Create or find customer
-        Customer customer = customerRepository.findByWabaId(request.getWabaId())
-                .orElseGet(() -> customerRepository.save(Customer.builder()
-                        .businessName(request.getBusinessName() != null ? request.getBusinessName() : "Unknown")
-                        .wabaId(request.getWabaId())
-                        .phoneNumberId(request.getPhoneNumberId())
-                        .status(CustomerStatus.PENDING)
-                        .build()));
+        // Resolve customer: invited owners (who already have a customer_id from admin-led
+        // creation) attach the WABA to their existing row. Self-service signups create
+        // a fresh customer keyed by waba_id.
+        ResolvedCustomer resolved = resolveOrCreateCustomer(request);
+        Customer customer = resolved.customer();
 
         // Create onboarding record
         OnboardingRecord record = onboardingRecordRepository.save(OnboardingRecord.builder()
@@ -80,6 +79,17 @@ public class OnboardingService {
 
         OnboardingResponse response = toResponse(record, true);
 
+        // Invited owner just attached a WABA → mint a fresh JWT scoped to it so
+        // their session is in sync without requiring a re-login.
+        if (resolved.attachedToInvitedOwner() && resolved.invitedUserEmail() != null) {
+            String role = resolved.invitedUserRole() == null ? "WABA_OWNER" : resolved.invitedUserRole();
+            String fresh = jwtTokenProvider.generateToken(
+                    resolved.invitedUserEmail(),
+                    java.util.List.of(role),
+                    request.getWabaId());
+            response.setRefreshedToken(fresh);
+        }
+
         // Store idempotency record
         if (idempotencyKey != null) {
             idempotencyRecordRepository.save(IdempotencyRecord.builder()
@@ -90,6 +100,53 @@ public class OnboardingService {
         }
 
         return response;
+    }
+
+    /** Outcome of the customer-resolution step — carries the user identity in attach-mode. */
+    private record ResolvedCustomer(Customer customer, boolean attachedToInvitedOwner,
+                                    String invitedUserEmail, String invitedUserRole) {}
+
+    /**
+     * For self-service signup: create-or-find a customer keyed by wabaId.
+     * For an invited owner (admin pre-created customer, no WABA yet): attach the
+     * captured wabaId/phoneNumberId to the user's existing customer row.
+     */
+    private ResolvedCustomer resolveOrCreateCustomer(com.smartx.metaprovider.onboarding.dto.OnboardingCallbackRequest request) {
+        // Look up the calling user from the JWT-bound principal.
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String email = auth != null ? auth.getName() : null;
+        var existingUser = email == null ? null
+                : appUserRepository.findByEmail(email).orElse(null);
+
+        if (existingUser != null && existingUser.getCustomer() != null
+                && existingUser.getCustomer().getWabaId() == null) {
+            // Admin-led path: attach the captured WABA to this customer.
+            Customer existing = existingUser.getCustomer();
+            existing.setWabaId(request.getWabaId());
+            existing.setPhoneNumberId(request.getPhoneNumberId());
+            existing.setStatus(CustomerStatus.PENDING);
+            if (request.getBusinessName() != null && !request.getBusinessName().isBlank()) {
+                existing.setBusinessName(request.getBusinessName());
+            }
+            customerRepository.save(existing);
+            // Also bump the user's wabaId so subsequent JWTs are scoped right.
+            existingUser.setWabaId(request.getWabaId());
+            appUserRepository.save(existingUser);
+            log.info("[ONBOARDING] attached wabaId={} to existing customer {} (invited owner {})",
+                    request.getWabaId(), existing.getId(), email);
+            String role = existingUser.getRole() == null ? "WABA_OWNER" : existingUser.getRole().name();
+            return new ResolvedCustomer(existing, true, email, role);
+        }
+
+        // Self-service path (legacy): create-or-find by wabaId.
+        Customer c = customerRepository.findByWabaId(request.getWabaId())
+                .orElseGet(() -> customerRepository.save(Customer.builder()
+                        .businessName(request.getBusinessName() != null ? request.getBusinessName() : "Unknown")
+                        .wabaId(request.getWabaId())
+                        .phoneNumberId(request.getPhoneNumberId())
+                        .status(CustomerStatus.PENDING)
+                        .build()));
+        return new ResolvedCustomer(c, false, null, null);
     }
 
     private void executeOnboardingPipeline(OnboardingRecord record, String code, String phoneNumberId) {
