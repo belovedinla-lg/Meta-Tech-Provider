@@ -8,91 +8,153 @@ import com.sendgrid.helpers.mail.Mail;
 import com.sendgrid.helpers.mail.objects.Content;
 import com.sendgrid.helpers.mail.objects.Email;
 import com.smartx.metaprovider.config.AppProperties;
-import lombok.RequiredArgsConstructor;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 
+/**
+ * Sends transactional emails. Picks the first configured transport at call time:
+ *   1. SMTP   — when smtpHost is set (Gmail with app password, Workspace, etc.)
+ *   2. SendGrid — when sendgridApiKey is set
+ *   3. Log-only — neither configured; the call returns false and the link/code
+ *                is left in the API response so admins can share manually.
+ *
+ * Picking per-call (rather than at startup) lets you flip transports just by
+ * editing .env + restart, without touching code.
+ */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class EmailService {
 
     private final AppProperties appProperties;
 
-    /**
-     * Send an invitation email with a one-time set-password link.
-     * Returns true if SendGrid accepted the request, false otherwise (caller falls back to
-     * surfacing the link in the API response so the admin can share it manually).
-     */
+    public EmailService(AppProperties appProperties) {
+        this.appProperties = appProperties;
+    }
+
     public boolean sendInviteEmail(String toEmail, String inviteLink) {
-        AppProperties.Email config = appProperties.getEmail();
-        if (config.getSendgridApiKey() == null || config.getSendgridApiKey().isBlank()) {
-            log.info("SendGrid API key not configured; skipping email send. inviteLink={}", inviteLink);
+        return send(toEmail, "Set up your WhatsApp Business workspace", buildInviteHtml(inviteLink),
+                "inviteLink=" + inviteLink);
+    }
+
+    public boolean sendPasswordResetEmail(String toEmail, String resetLink) {
+        return send(toEmail, "Reset your SmartX password", buildResetHtml(resetLink),
+                "resetLink=" + resetLink);
+    }
+
+    public TestResult sendTestEmail(String toEmail) {
+        AppProperties.Email cfg = appProperties.getEmail();
+        String mode = pickMode(cfg);
+        if ("NONE".equals(mode)) {
+            return new TestResult(-2, "Neither SMTP nor SendGrid configured");
+        }
+        String html = "<p>This is a test email from your SmartX deployment to confirm the configured "
+                + mode + " transport is working. If you got this, you're all set.</p>"
+                + "<p style='color:#6b7280'>From: " + cfg.getFromAddress() + " (" + mode + ")</p>";
+        try {
+            int status = doSend(toEmail, "SmartX email check", html, mode, cfg);
+            log.info("[EMAIL TEST] to={} mode={} status={}", toEmail, mode, status);
+            boolean ok = status >= 200 && status < 300;
+            return new TestResult(status, ok ? "ok via " + mode
+                    : "Send failed via " + mode + " (status " + status + ")");
+        } catch (Exception e) {
+            log.error("[EMAIL TEST] failed via {} to {}: {}", mode, toEmail, e.getMessage());
+            return new TestResult(-1, mode + ": " + e.getMessage());
+        }
+    }
+
+    public record TestResult(int statusCode, String message) {}
+
+    private boolean send(String toEmail, String subject, String html, String fallbackLog) {
+        AppProperties.Email cfg = appProperties.getEmail();
+        String mode = pickMode(cfg);
+        if ("NONE".equals(mode)) {
+            log.info("Email transport not configured; skipping send to {}. {}", toEmail, fallbackLog);
             return false;
         }
-
-        Email from = new Email(config.getFromAddress(), config.getFromName());
-        Email to = new Email(toEmail);
-        String subject = "Set up your WhatsApp Business workspace";
-        Content content = new Content("text/html", buildInviteHtml(inviteLink));
-        Mail mail = new Mail(from, subject, to, content);
-
-        SendGrid sg = new SendGrid(config.getSendgridApiKey());
         try {
-            Request request = new Request();
-            request.setMethod(Method.POST);
-            request.setEndpoint("mail/send");
-            request.setBody(mail.build());
-            Response response = sg.api(request);
-            if (response.getStatusCode() >= 200 && response.getStatusCode() < 300) {
-                log.info("Invite email sent to {} (status={})", toEmail, response.getStatusCode());
+            int status = doSend(toEmail, subject, html, mode, cfg);
+            if (status >= 200 && status < 300) {
+                log.info("Email sent to {} via {} (status={})", toEmail, mode, status);
                 return true;
             }
-            log.warn("SendGrid rejected invite email to {}: status={} body={}",
-                    toEmail, response.getStatusCode(), response.getBody());
+            log.warn("Email rejected by {} for {}: status={}", mode, toEmail, status);
             return false;
-        } catch (IOException e) {
-            log.error("Failed to send invite email to {}: {}", toEmail, e.getMessage(), e);
+        } catch (Exception e) {
+            log.error("Email send to {} via {} failed: {}", toEmail, mode, e.getMessage(), e);
             return false;
         }
     }
 
-    /**
-     * Send a password reset email. Same fallback semantics as sendInviteEmail.
-     */
-    public boolean sendPasswordResetEmail(String toEmail, String resetLink) {
-        AppProperties.Email config = appProperties.getEmail();
-        if (config.getSendgridApiKey() == null || config.getSendgridApiKey().isBlank()) {
-            log.info("SendGrid API key not configured; skipping reset email send. resetLink={}", resetLink);
-            return false;
-        }
+    private String pickMode(AppProperties.Email cfg) {
+        if (cfg.getSmtpHost() != null && !cfg.getSmtpHost().isBlank()) return "SMTP";
+        if (cfg.getSendgridApiKey() != null && !cfg.getSendgridApiKey().isBlank()) return "SENDGRID";
+        return "NONE";
+    }
 
-        Email from = new Email(config.getFromAddress(), config.getFromName());
+    private int doSend(String toEmail, String subject, String html, String mode, AppProperties.Email cfg)
+            throws Exception {
+        if ("SMTP".equals(mode)) return sendSmtp(toEmail, subject, html, cfg);
+        if ("SENDGRID".equals(mode)) return sendSendGrid(toEmail, subject, html, cfg);
+        throw new IllegalStateException("Unknown email mode: " + mode);
+    }
+
+    /** Plain SMTP via JavaMail. Uses STARTTLS on 587, SSL on 465. */
+    private int sendSmtp(String toEmail, String subject, String html, AppProperties.Email cfg) throws Exception {
+        JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        sender.setHost(cfg.getSmtpHost());
+        sender.setPort(cfg.getSmtpPort());
+        sender.setUsername(cfg.getSmtpUsername());
+        sender.setPassword(cfg.getSmtpPassword());
+        sender.setDefaultEncoding(StandardCharsets.UTF_8.name());
+
+        Properties props = sender.getJavaMailProperties();
+        props.put("mail.transport.protocol", "smtp");
+        props.put("mail.smtp.auth", "true");
+        if (cfg.getSmtpPort() == 465) {
+            props.put("mail.smtp.ssl.enable", "true");
+        } else if (cfg.isSmtpStartTls()) {
+            props.put("mail.smtp.starttls.enable", "true");
+            props.put("mail.smtp.starttls.required", "true");
+        }
+        props.put("mail.smtp.connectiontimeout", "10000");
+        props.put("mail.smtp.timeout", "10000");
+        props.put("mail.smtp.writetimeout", "10000");
+
+        MimeMessage message = sender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+        helper.setFrom(new InternetAddress(cfg.getFromAddress(), cfg.getFromName()));
+        helper.setTo(toEmail);
+        helper.setSubject(subject);
+        helper.setText(html, true); // html=true
+        sender.send(message);
+        return 202; // synthesize a 2xx for callers — real status came implicitly from no-throw
+    }
+
+    private int sendSendGrid(String toEmail, String subject, String html, AppProperties.Email cfg) throws IOException {
+        Email from = new Email(cfg.getFromAddress(), cfg.getFromName());
         Email to = new Email(toEmail);
-        String subject = "Reset your SmartX password";
-        Content content = new Content("text/html", buildResetHtml(resetLink));
+        Content content = new Content("text/html", html);
         Mail mail = new Mail(from, subject, to, content);
 
-        SendGrid sg = new SendGrid(config.getSendgridApiKey());
-        try {
-            Request request = new Request();
-            request.setMethod(Method.POST);
-            request.setEndpoint("mail/send");
-            request.setBody(mail.build());
-            Response response = sg.api(request);
-            if (response.getStatusCode() >= 200 && response.getStatusCode() < 300) {
-                log.info("Password reset email sent to {} (status={})", toEmail, response.getStatusCode());
-                return true;
-            }
-            log.warn("SendGrid rejected reset email to {}: status={} body={}",
-                    toEmail, response.getStatusCode(), response.getBody());
-            return false;
-        } catch (IOException e) {
-            log.error("Failed to send reset email to {}: {}", toEmail, e.getMessage(), e);
-            return false;
+        SendGrid sg = new SendGrid(cfg.getSendgridApiKey());
+        Request request = new Request();
+        request.setMethod(Method.POST);
+        request.setEndpoint("mail/send");
+        request.setBody(mail.build());
+        Response response = sg.api(request);
+        if (response.getStatusCode() < 200 || response.getStatusCode() >= 300) {
+            log.warn("[SENDGRID] non-2xx response: status={} body={}",
+                    response.getStatusCode(), response.getBody());
         }
+        return response.getStatusCode();
     }
 
     private String buildResetHtml(String resetLink) {

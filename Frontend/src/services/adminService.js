@@ -42,4 +42,6 @@ export const adminService = {
     api.post(`/api/v1/admin/impersonations/${eventId}/stop`),
   listImpersonations: () =>
     api.get('/api/v1/admin/impersonations'),
+  sendTestEmail: (to) =>
+    api.post('/api/v1/admin/test-email', { to }),
 }

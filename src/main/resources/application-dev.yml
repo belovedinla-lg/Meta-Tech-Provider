@@ -34,6 +34,11 @@ app:
     flow-builder-enabled: true
   email:
     sendgrid-api-key: ${SENDGRID_API_KEY:}
+    smtp-host: ${SMTP_HOST:}
+    smtp-port: ${SMTP_PORT:587}
+    smtp-username: ${SMTP_USERNAME:}
+    smtp-password: ${SMTP_PASSWORD:}
+    smtp-start-tls: ${SMTP_START_TLS:true}
     from-address: ${MAIL_FROM_ADDRESS:no-reply@smartxtech.co}
     from-name: ${MAIL_FROM_NAME:SmartX}
   frontend:

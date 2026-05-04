@@ -85,11 +85,17 @@
             <version>10.15.0</version>
         </dependency>
 
-        <!-- SendGrid -->
+        <!-- SendGrid (optional — used if SENDGRID_API_KEY is set) -->
         <dependency>
             <groupId>com.sendgrid</groupId>
             <artifactId>sendgrid-java</artifactId>
             <version>4.10.2</version>
+        </dependency>
+
+        <!-- SMTP (Gmail / Workspace / any host that speaks SMTP) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
 
         <!-- JWT -->
