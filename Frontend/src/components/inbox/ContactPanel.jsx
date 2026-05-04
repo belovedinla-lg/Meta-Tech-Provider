@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { inboxService } from '../../services/inboxService'
 
-export default function ContactPanel({ conversation, currentUserEmail, onUpdate }) {
+function PresenceDot({ online, title }) {
+  return (
+    <span
+      title={title ?? (online ? 'Online' : 'Offline')}
+      aria-label={online ? 'Online' : 'Offline'}
+      className={`inline-block h-2 w-2 rounded-full ml-1 ${online ? 'bg-green-500' : 'bg-gray-300'}`}
+    />
+  )
+}
+
+export default function ContactPanel({ conversation, currentUserEmail, onUpdate, readOnly = false, onlineEmails }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -39,7 +49,18 @@ export default function ContactPanel({ conversation, currentUserEmail, onUpdate 
       <div className="bg-gray-50 rounded-lg px-3 py-2 text-xs space-y-1">
         <div className="flex justify-between"><span className="text-gray-500">Status</span><span className="font-medium">{conversation.status}</span></div>
         <div className="flex justify-between"><span className="text-gray-500">Bot</span><span className="font-medium">{conversation.botHandling ? 'On' : 'Off'}</span></div>
-        <div className="flex justify-between"><span className="text-gray-500">Assigned to</span><span className="font-medium truncate ml-2">{conversation.assignedAgentEmail ?? '—'}</span></div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Assigned to</span>
+          <span className="font-medium truncate ml-2 inline-flex items-center">
+            {conversation.assignedAgentEmail ?? '—'}
+            {conversation.assignedAgentEmail && (
+              <PresenceDot
+                online={onlineEmails?.has?.(conversation.assignedAgentEmail) ?? false}
+                title={onlineEmails?.has?.(conversation.assignedAgentEmail) ? 'Agent online' : 'Agent offline'}
+              />
+            )}
+          </span>
+        </div>
       </div>
 
       {error && (
@@ -48,8 +69,14 @@ export default function ContactPanel({ conversation, currentUserEmail, onUpdate 
         </div>
       )}
 
+      {readOnly && (
+        <div className="bg-blue-50 border border-blue-200 rounded-md px-3 py-2 text-xs text-blue-700">
+          Admin view (read-only). Log in as an agent to claim or reply.
+        </div>
+      )}
+
       <div className="flex flex-col gap-2">
-        {unowned && (
+        {!readOnly && unowned && (
           <button
             disabled={busy}
             onClick={() => run(() => inboxService.claim(conversation.id))}
@@ -57,14 +84,14 @@ export default function ContactPanel({ conversation, currentUserEmail, onUpdate 
             style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}
           >Claim</button>
         )}
-        {ownedByMe && (
+        {!readOnly && ownedByMe && (
           <button
             disabled={busy}
             onClick={() => run(() => inboxService.release(conversation.id))}
             className="w-full px-3 py-2 rounded-md text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50"
           >Release</button>
         )}
-        {ownedBySomeoneElse && (
+        {!readOnly && ownedBySomeoneElse && (
           <button
             disabled={busy}
             onClick={() => run(() => inboxService.takeOver(conversation.id))}

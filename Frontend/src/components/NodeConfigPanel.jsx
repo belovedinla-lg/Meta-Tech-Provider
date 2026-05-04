@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import useWorkflowStore from '../store/workflowStore'
 import ApiRequestTester from './ApiRequestTester'
+import { templateService } from '../services/templateService'
 
 // ─── Field definitions per node type ─────────────────────────────────────────
 const FIELD_CONFIGS = {
@@ -14,6 +15,7 @@ const FIELD_CONFIGS = {
   buttonMessage: [
     { key: 'messageContent', label: 'Message', type: 'textarea', placeholder: 'Enter your message...' },
     { key: 'buttons', label: 'Buttons (max 3)', type: 'buttons' },
+    { key: 'variableName', label: 'Save tapped button to variable', type: 'text', placeholder: 'e.g. user_choice' },
   ],
   mediaMessage: [
     { key: 'mediaUrl', label: 'Media URL', type: 'text', placeholder: 'https://example.com/image.jpg' },
@@ -23,10 +25,10 @@ const FIELD_CONFIGS = {
     { key: 'messageContent', label: 'Message Body', type: 'textarea', placeholder: 'Pick an option below…' },
     { key: 'buttonLabel', label: 'Trigger button label', type: 'text', placeholder: 'View options' },
     { key: 'items', label: 'List items (one per line, max 10)', type: 'textarea', placeholder: 'Pizza\nBurger\nSalad' },
+    { key: 'variableName', label: 'Save selected row to variable', type: 'text', placeholder: 'e.g. user_choice' },
   ],
   templateMessage: [
-    { key: 'templateName', label: 'Template Name', type: 'text', placeholder: 'e.g. welcome_message' },
-    { key: 'languageCode', label: 'Language Code', type: 'text', placeholder: 'e.g. en_US' },
+    { key: 'template', label: 'Template', type: 'templatePicker' },
   ],
   productMessage: [
     { key: 'productId', label: 'Product ID', type: 'text', placeholder: 'Enter product ID' },
@@ -162,6 +164,144 @@ function StyledSelect({ value, onChange, options }) {
   )
 }
 
+function decodeJwt(token) {
+  try {
+    const payload = token.split('.')[1]
+    return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
+  } catch { return null }
+}
+
+/** Pulls {{1}}, {{2}}, … from a template body and returns sorted unique indices. */
+function extractVariableIndices(body) {
+  if (!body) return []
+  const matches = body.matchAll(/\{\{(\d+)\}\}/g)
+  const set = new Set()
+  for (const m of matches) set.add(Number(m[1]))
+  return Array.from(set).sort((a, b) => a - b)
+}
+
+/**
+ * Picks a template + fills its variables in one field. Writes three keys back
+ * onto the action config so ActionExecutor sees them at run time:
+ *  - templateName
+ *  - languageCode
+ *  - variables (positional list aligned with {{1}}, {{2}}…)
+ */
+function TemplatePickerField({ config, onConfigChange }) {
+  const wabaId = decodeJwt(localStorage.getItem('smartx_auth_token'))?.wabaId
+  const [templates, setTemplates] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    if (!wabaId) { setLoading(false); return }
+    templateService.list(wabaId)
+      .then((r) => setTemplates(Array.isArray(r.data) ? r.data : []))
+      .catch((e) => setError(e.response?.data?.message ?? e.message))
+      .finally(() => setLoading(false))
+  }, [wabaId])
+
+  const approved = templates.filter((t) => t.metaStatus === 'APPROVED')
+  // The currently chosen template is identified by name+lang. We look it up
+  // again on every render so a Refresh-from-Meta elsewhere flows through.
+  const selected = approved.find(
+    (t) => t.name === config.templateName && t.languageCode === config.languageCode
+  )
+  const indices = extractVariableIndices(selected?.bodyText)
+
+  function chooseTemplate(t) {
+    onConfigChange({
+      ...config,
+      templateName: t.name,
+      languageCode: t.languageCode,
+      // Reset variables to a blank slot per index so save serializes a stable list.
+      variables: extractVariableIndices(t.bodyText).map(() => ''),
+    })
+  }
+
+  function setVariable(slot, value) {
+    const cur = Array.isArray(config.variables) ? [...config.variables] : []
+    while (cur.length < slot + 1) cur.push('')
+    cur[slot] = value
+    onConfigChange({ ...config, variables: cur })
+  }
+
+  const preview = (() => {
+    if (!selected) return ''
+    let body = selected.bodyText
+    indices.forEach((i, slot) => {
+      const v = (config.variables ?? [])[slot]
+      if (v) body = body.replaceAll(`{{${i}}}`, v)
+    })
+    return body
+  })()
+
+  return (
+    <div className="mb-4">
+      <label className="block text-xs font-semibold mb-1.5 uppercase tracking-wide" style={{ color: '#94a3b8' }}>
+        Template
+      </label>
+
+      {loading && <p className="text-xs text-gray-400">Loading templates…</p>}
+      {error && <p className="text-xs text-red-400">{error}</p>}
+
+      {!loading && approved.length === 0 && (
+        <p className="text-xs text-gray-400 italic">
+          No APPROVED templates yet. Create one in Templates page and wait for Meta approval.
+        </p>
+      )}
+
+      {approved.length > 0 && (
+        <select
+          value={selected ? `${selected.name}|${selected.languageCode}` : ''}
+          onChange={(e) => {
+            const [name, lang] = e.target.value.split('|')
+            const t = approved.find((x) => x.name === name && x.languageCode === lang)
+            if (t) chooseTemplate(t)
+          }}
+          className="w-full px-3 py-2 text-sm focus:outline-none transition-all appearance-none mb-3"
+          style={{ ...inputStyle, cursor: 'pointer' }}
+        >
+          <option value="" style={{ background: '#1e1e2e', color: '#e2e8f0' }}>— Pick a template —</option>
+          {approved.map((t) => (
+            <option key={t.id} value={`${t.name}|${t.languageCode}`} style={{ background: '#1e1e2e', color: '#e2e8f0' }}>
+              {t.name} ({t.languageCode}) — {t.category}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {selected && indices.length > 0 && (
+        <div className="space-y-2 mb-3">
+          <p className="text-[10px] uppercase font-semibold" style={{ color: '#94a3b8' }}>Variables</p>
+          {indices.map((i, slot) => (
+            <div key={i} className="flex gap-2 items-center">
+              <span className="text-xs font-mono w-10 flex-shrink-0" style={{ color: '#94a3b8' }}>{`{{${i}}}`}</span>
+              <StyledInput
+                value={(config.variables ?? [])[slot] ?? ''}
+                onChange={(e) => setVariable(slot, e.target.value)}
+                placeholder={`value or {{flow_var}}`}
+              />
+            </div>
+          ))}
+          <p className="text-[10px]" style={{ color: '#64748b' }}>
+            Use `{`{{var}}`}` to inject any captured flow variable (e.g. {`{{user_name}}`}).
+          </p>
+        </div>
+      )}
+
+      {selected && (
+        <div>
+          <p className="text-[10px] uppercase font-semibold mb-1" style={{ color: '#94a3b8' }}>Preview</p>
+          <div className="px-3 py-2 text-xs rounded-md whitespace-pre-wrap" style={{ background: '#0f172a', color: '#cbd5e1', border: '1px solid #1e293b' }}>
+            {preview}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function NodeConfigPanel() {
   const selectedNodeId = useWorkflowStore((s) => s.selectedNodeId)
@@ -199,6 +339,16 @@ export default function NodeConfigPanel() {
   // ── Field renderers ──────────────────────────────────────────
   function renderField(field) {
     const value = config[field.key]
+
+    if (field.type === 'templatePicker') {
+      return (
+        <TemplatePickerField
+          key={field.key}
+          config={config}
+          onConfigChange={(next) => setConfig(next)}
+        />
+      )
+    }
 
     if (field.type === 'textarea') {
       return (

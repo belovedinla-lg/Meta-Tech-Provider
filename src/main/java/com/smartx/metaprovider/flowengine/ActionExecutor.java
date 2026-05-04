@@ -88,6 +88,25 @@ public class ActionExecutor {
                     TemplateConfig template = new TemplateConfig();
                     template.setTemplateName((String) action.get("templateName"));
                     template.setLanguageCode((String) action.getOrDefault("languageCode", "en_US"));
+
+                    // Variables: list of strings (may contain {{var}} placeholders that we resolve at run time).
+                    @SuppressWarnings("unchecked")
+                    java.util.List<String> rawVars = (java.util.List<String>) action.get("variables");
+                    if (rawVars != null && !rawVars.isEmpty()) {
+                        java.util.List<java.util.Map<String, Object>> bodyParams = rawVars.stream()
+                                .map(v -> {
+                                    java.util.Map<String, Object> p = new java.util.HashMap<>();
+                                    p.put("type", "text");
+                                    p.put("text", ctx.resolve(v == null ? "" : v));
+                                    return p;
+                                })
+                                .toList();
+                        java.util.Map<String, Object> bodyComponent = new java.util.HashMap<>();
+                        bodyComponent.put("type", "body");
+                        bodyComponent.put("parameters", bodyParams);
+                        template.setComponents(java.util.List.of(bodyComponent));
+                    }
+
                     MessageResponse resp = metaApiClient.sendTemplateMessage(
                             ctx.event().getPhoneNumberId(), ctx.senderPhone(), template, ctx.accessToken());
                     persistBotTemplate(ctx.event(), ctx.senderPhone(), template, resp);
@@ -111,15 +130,30 @@ public class ActionExecutor {
                     MessageResponse resp = metaApiClient.sendButtonMessage(
                             ctx.event().getPhoneNumberId(), ctx.senderPhone(), text, btns, ctx.accessToken());
                     persistBotInteractive(ctx.event(), ctx.senderPhone(), text, btns, resp);
+                    result[0] = ActionResult.PAUSE;
                 }
 
                 case "mediaMessage" -> {
                     String url = ctx.resolve((String) action.get("mediaUrl"));
                     String caption = ctx.resolve((String) action.get("caption"));
                     String mediaType = inferMediaType(url);
-                    MessageResponse resp = metaApiClient.sendMediaMessage(
-                            ctx.event().getPhoneNumberId(), ctx.senderPhone(), mediaType,
-                            url, caption, ctx.accessToken());
+                    // Upload-then-send-by-id keeps WhatsApp delivery order in sync with our
+                    // send order. Falls back to direct URL send if upload fails (e.g. URL
+                    // not reachable from us but reachable from Meta).
+                    MessageResponse resp;
+                    try {
+                        String mediaId = metaApiClient.uploadMediaFromUrl(
+                                ctx.event().getPhoneNumberId(), url, ctx.accessToken());
+                        resp = metaApiClient.sendMediaMessageById(
+                                ctx.event().getPhoneNumberId(), ctx.senderPhone(), mediaType,
+                                mediaId, caption, ctx.accessToken());
+                    } catch (Exception uploadFail) {
+                        log.warn("[FLOW_ENGINE] media upload failed, falling back to URL send: {}",
+                                uploadFail.getMessage());
+                        resp = metaApiClient.sendMediaMessage(
+                                ctx.event().getPhoneNumberId(), ctx.senderPhone(), mediaType,
+                                url, caption, ctx.accessToken());
+                    }
                     persistBotMedia(ctx.event(), ctx.senderPhone(), mediaType, url, caption, resp);
                 }
 
@@ -148,6 +182,7 @@ public class ActionExecutor {
                             ctx.event().getPhoneNumberId(), ctx.senderPhone(),
                             body, btnLabel, rows, ctx.accessToken());
                     persistBotInteractive(ctx.event(), ctx.senderPhone(), body, rows, resp);
+                    result[0] = ActionResult.PAUSE;
                 }
 
                 case "locationPicker" -> {

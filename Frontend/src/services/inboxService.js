@@ -38,6 +38,17 @@ export const inboxService = {
   messages: (id, page = 0, size = 100) => api.get(`/api/v1/conversations/${id}/messages?page=${page}&size=${size}`),
   search:   (q, page = 0, size = 50)   => api.get(`/api/v1/conversations/search?q=${encodeURIComponent(q)}&page=${page}&size=${size}`),
   send:     (id, text)        => api.post(`/api/v1/conversations/${id}/messages`, { text }),
+  sendTemplate: (id, templateName, languageCode, variables) =>
+    api.post(`/api/v1/conversations/${id}/messages/template`, { templateName, languageCode, variables }),
+  sendMedia: (id, file, caption) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (caption) form.append('caption', caption)
+    return api.post(`/api/v1/conversations/${id}/messages/media`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    })
+  },
   claim:    (id)              => api.post(`/api/v1/conversations/${id}/claim`),
   release:  (id)              => api.post(`/api/v1/conversations/${id}/release`),
   takeOver: (id)              => api.post(`/api/v1/conversations/${id}/take-over`),

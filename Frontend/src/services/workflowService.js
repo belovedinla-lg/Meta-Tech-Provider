@@ -37,4 +37,5 @@ export const workflowService = {
   update:        (id, data) => api.put(`/api/v1/workflows/${id}`, data),
   updateStatus:  (id, isActive) => api.patch(`/api/v1/workflows/${id}/status`, { isActive }),
   delete:        (id)     => api.delete(`/api/v1/workflows/${id}`),
+  duplicate:     (id)     => api.post(`/api/v1/workflows/${id}/duplicate`),
 }

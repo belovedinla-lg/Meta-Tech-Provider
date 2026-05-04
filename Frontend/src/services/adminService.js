@@ -30,4 +30,8 @@ export const adminService = {
     api.get(`/api/v1/admin/customers?page=${page}&size=${size}&sort=createdAt,desc`),
   inviteOwner: (wabaId, email) =>
     api.post(`/api/v1/admin/customers/${wabaId}/invite-owner`, { email }),
+  resubscribeWebhook: (wabaId) =>
+    api.post(`/api/v1/admin/customers/${wabaId}/resubscribe-webhook`),
+  refreshBusinessName: (wabaId) =>
+    api.post(`/api/v1/admin/customers/${wabaId}/refresh-business-name`),
 }

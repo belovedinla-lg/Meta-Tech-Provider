@@ -153,12 +153,13 @@ public class FlowEngine {
         run.setStatus(FlowRunStatus.RUNNING);
         run.setLastStepAt(Instant.now());
 
-        // Advance past the askQuestion step. In graph mode that means following its
-        // nextId pointer; in linear mode just bump the index.
+        // Advance past the paused step. In graph mode that means following its
+        // nextId pointer; in linear mode just bump the index. For interactive
+        // (button/list) pauses the next node depends on which choice was tapped.
         List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
         if (isGraph(actions) && run.getCurrentNodeId() != null) {
             Map<String, Object> action = findById(actions, run.getCurrentNodeId());
-            String nextId = action == null ? null : (String) action.get("nextId");
+            String nextId = nextIdForResume(action, event);
             run.setCurrentNodeId(nextId);
         } else {
             run.setCurrentStepIndex(run.getCurrentStepIndex() + 1);
@@ -177,11 +178,19 @@ public class FlowEngine {
         });
 
         List<Map<String, Object>> actions = nullSafe(workflow.getActions());
+
+        // Seed built-in variables so templates can reference {{sender_phone}} etc.
+        // Names are snake_case to match user expectations from the variable cheatsheet.
+        HashMap<String, Object> initialVars = new HashMap<>();
+        initialVars.put("sender_phone", conv.getContactPhone());
+        initialVars.put("phone_number_id", event.getPhoneNumberId());
+        initialVars.put("waba_id", event.getWabaId());
+
         FlowRun.FlowRunBuilder b = FlowRun.builder()
                 .conversation(conv)
                 .workflow(workflow)
                 .currentStepIndex(0)
-                .capturedVars(new HashMap<>())
+                .capturedVars(initialVars)
                 .status(FlowRunStatus.RUNNING)
                 .lastStepAt(Instant.now())
                 .expiresAt(Instant.now().plus(FLOW_RUN_TTL_HOURS, ChronoUnit.HOURS));
@@ -301,10 +310,7 @@ public class FlowEngine {
      */
     private Object extractAnswerValue(WebhookEvent event) {
         try {
-            JsonNode msg = objectMapper.valueToTree(event.getPayload())
-                    .path("entry").path(0)
-                    .path("changes").path(0)
-                    .path("value").path("messages").path(0);
+            JsonNode msg = messageNode(event);
             String type = msg.path("type").asText("");
             if ("location".equals(type)) {
                 JsonNode loc = msg.path("location");
@@ -315,10 +321,67 @@ public class FlowEngine {
                 if (loc.has("address"))   out.put("address",   loc.path("address").asText(null));
                 return out;
             }
+            if ("interactive".equals(type)) {
+                JsonNode interactive = msg.path("interactive");
+                String iType = interactive.path("type").asText("");
+                if ("button_reply".equals(iType)) return interactive.path("button_reply").path("title").asText(null);
+                if ("list_reply".equals(iType))   return interactive.path("list_reply").path("title").asText(null);
+            }
             return extractTextBody(event);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Return the chosen button/row id (e.g. "btn_0", "row_2") or null for non-interactive replies.
+     * Used by captureAnswerAndResume to pick the right next node from buttonNextIds / rowNextIds.
+     */
+    private String extractChoiceId(WebhookEvent event) {
+        try {
+            JsonNode msg = messageNode(event);
+            if (!"interactive".equals(msg.path("type").asText(""))) return null;
+            JsonNode interactive = msg.path("interactive");
+            String iType = interactive.path("type").asText("");
+            if ("button_reply".equals(iType)) return interactive.path("button_reply").path("id").asText(null);
+            if ("list_reply".equals(iType))   return interactive.path("list_reply").path("id").asText(null);
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Pick the next node when resuming a paused action.
+     *  - buttonMessage → look up buttonNextIds[btn-N] using the tapped button id (Meta sends btn_N).
+     *  - listMessage   → look up rowNextIds[row-N] using the tapped row id.
+     *  - everything else → fall through to action.nextId.
+     * Falls back to nextId if the chosen handle isn't wired.
+     */
+    @SuppressWarnings("unchecked")
+    private String nextIdForResume(Map<String, Object> action, WebhookEvent event) {
+        if (action == null) return null;
+        String type = (String) action.get("type");
+        String fallback = (String) action.get("nextId");
+
+        if ("buttonMessage".equals(type) || "listMessage".equals(type)) {
+            String choiceId = extractChoiceId(event);
+            String mapKey = "buttonMessage".equals(type) ? "buttonNextIds" : "rowNextIds";
+            Map<String, String> map = (Map<String, String>) action.get(mapKey);
+            if (choiceId != null && map != null) {
+                String handle = choiceId.replace('_', '-'); // btn_0 → btn-0, row_2 → row-2
+                String routed = map.get(handle);
+                if (routed != null) return routed;
+            }
+        }
+        return fallback;
+    }
+
+    private JsonNode messageNode(WebhookEvent event) {
+        return objectMapper.valueToTree(event.getPayload())
+                .path("entry").path(0)
+                .path("changes").path(0)
+                .path("value").path("messages").path(0);
     }
 
     private String extractTextBody(WebhookEvent event) {

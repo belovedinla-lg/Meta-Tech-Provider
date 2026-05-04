@@ -91,6 +91,80 @@ public class WorkflowService {
         return toResponse(workflowRepository.save(workflow));
     }
 
+    /**
+     * Clone a workflow as a new inactive draft. Action ids are regenerated and all
+     * id-based pointers (nextId, nextTrueId, nextFalseId, buttonNextIds, rowNextIds)
+     * are rewritten so the copy doesn't share node ids with the original.
+     */
+    @Transactional
+    public WorkflowResponse duplicateWorkflow(UUID id) {
+        Workflow source = findById(id);
+        java.util.List<java.util.Map<String, Object>> srcActions = source.getActions() == null
+                ? java.util.List.of()
+                : source.getActions();
+
+        // Phase 1: assign a new id to every action and remember the old→new mapping.
+        java.util.Map<String, String> idMap = new java.util.HashMap<>();
+        java.util.List<java.util.Map<String, Object>> cloned = new java.util.ArrayList<>(srcActions.size());
+        for (java.util.Map<String, Object> a : srcActions) {
+            java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>(a);
+            String oldId = (String) copy.get("id");
+            if (oldId != null) {
+                String newId = UUID.randomUUID().toString();
+                idMap.put(oldId, newId);
+                copy.put("id", newId);
+            }
+            cloned.add(copy);
+        }
+
+        // Phase 2: rewrite every pointer to use the new ids.
+        for (java.util.Map<String, Object> a : cloned) {
+            remapPointer(a, "nextId", idMap);
+            remapPointer(a, "nextTrueId", idMap);
+            remapPointer(a, "nextFalseId", idMap);
+            remapPointerMap(a, "buttonNextIds", idMap);
+            remapPointerMap(a, "rowNextIds", idMap);
+        }
+
+        Workflow copy = Workflow.builder()
+                .customer(source.getCustomer())
+                .wabaId(source.getWabaId())
+                .name(source.getName() + " (copy)")
+                .triggerType(source.getTriggerType())
+                .triggerConfig(source.getTriggerConfig() == null
+                        ? null
+                        : new java.util.HashMap<>(source.getTriggerConfig()))
+                .actions(cloned)
+                .isActive(false)
+                .build();
+        Workflow saved = workflowRepository.save(copy);
+        log.info("[WORKFLOW] duplicated source={} into {}", id, saved.getId());
+        return toResponse(saved);
+    }
+
+    private static void remapPointer(java.util.Map<String, Object> action, String key,
+                                     java.util.Map<String, String> idMap) {
+        Object v = action.get(key);
+        if (v instanceof String s && idMap.containsKey(s)) action.put(key, idMap.get(s));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void remapPointerMap(java.util.Map<String, Object> action, String key,
+                                        java.util.Map<String, String> idMap) {
+        Object v = action.get(key);
+        if (!(v instanceof java.util.Map<?, ?> raw)) return;
+        java.util.Map<String, Object> rewritten = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, Object> e : ((java.util.Map<String, Object>) raw).entrySet()) {
+            Object val = e.getValue();
+            if (val instanceof String s && idMap.containsKey(s)) {
+                rewritten.put(e.getKey(), idMap.get(s));
+            } else {
+                rewritten.put(e.getKey(), val);
+            }
+        }
+        action.put(key, rewritten);
+    }
+
     @Transactional
     public void deleteWorkflow(UUID id) {
         Workflow workflow = findById(id);

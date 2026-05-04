@@ -124,6 +124,41 @@ public class ConversationController {
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(MessageDto.from(m));
     }
 
+    /** Outbound template message. Bypasses the 24h window since approved templates are exempt. */
+    @PostMapping("/{id}/messages/template")
+    @PreAuthorize("hasAnyRole('ADMIN','WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<MessageDto> sendTemplateMessage(
+            @PathVariable UUID id,
+            @RequestBody SendTemplateRequest request) {
+        Conversation c = loadAndAuthorize(id);
+        String email = currentEmail();
+        com.smartx.metaprovider.domain.Message m = inboxActionService.sendTemplate(
+                c, email, request.templateName(), request.languageCode(), request.variables());
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(MessageDto.from(m));
+    }
+
+    public record SendTemplateRequest(
+            String templateName,
+            String languageCode,
+            java.util.List<String> variables) {}
+
+    /** Outbound media reply. Multipart: file (required) + caption (optional). */
+    @PostMapping(value = "/{id}/messages/media",
+                 consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN','WABA_OWNER','WABA_AGENT')")
+    public ResponseEntity<MessageDto> sendMediaMessage(
+            @PathVariable UUID id,
+            @org.springframework.web.bind.annotation.RequestParam("file")
+                    org.springframework.web.multipart.MultipartFile file,
+            @org.springframework.web.bind.annotation.RequestParam(value = "caption", required = false)
+                    String caption) throws java.io.IOException {
+        Conversation c = loadAndAuthorize(id);
+        String email = currentEmail();
+        com.smartx.metaprovider.domain.Message m = inboxActionService.sendMedia(
+                c, email, file.getBytes(), file.getContentType(), file.getOriginalFilename(), caption);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(MessageDto.from(m));
+    }
+
     @PostMapping("/{id}/claim")
     @PreAuthorize("hasAnyRole('WABA_OWNER','WABA_AGENT')")
     public ResponseEntity<ConversationSummaryDto> claim(@PathVariable UUID id) {

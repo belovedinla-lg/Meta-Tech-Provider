@@ -12,6 +12,11 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import TeamPage from './pages/TeamPage'
 import InboxPage from './pages/InboxPage'
+import CheckInsPage from './pages/CheckInsPage'
+import TemplatesPage from './pages/TemplatesPage'
+import GeofencesPage from './pages/GeofencesPage'
+import ApiKeysPage from './pages/ApiKeysPage'
+import ApiDocsPage from './pages/ApiDocsPage'
 
 function NotFound() {
   return (
@@ -42,6 +47,11 @@ function App() {
             <Route path="/flows/:id" element={<FlowBuilder />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/inbox" element={<InboxPage />} />
+            <Route path="/checkins" element={<CheckInsPage />} />
+            <Route path="/templates" element={<TemplatesPage />} />
+            <Route path="/geofences" element={<GeofencesPage />} />
+            <Route path="/api-keys" element={<ApiKeysPage />} />
+            <Route path="/api-docs" element={<ApiDocsPage />} />
           </Route>
         </Route>
         <Route path="/" element={<Navigate to="/flows" replace />} />

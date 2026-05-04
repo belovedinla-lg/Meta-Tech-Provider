@@ -113,6 +113,8 @@ export default function AdminCustomers() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [inviteFor, setInviteFor] = useState(null)
+  const [resubBusy, setResubBusy] = useState(null) // wabaId being resubscribed
+  const [resubMsg, setResubMsg] = useState('')
 
   useEffect(() => {
     const token = localStorage.getItem('smartx_auth_token')
@@ -122,6 +124,38 @@ export default function AdminCustomers() {
       navigate('/flows', { replace: true })
     }
   }, [navigate])
+
+  async function handleResubscribe(c) {
+    if (!confirm(`Re-subscribe Meta webhook for ${c.businessName || c.wabaId}? Pushes the current set of subscribed_fields (including new ones).`)) return
+    setResubBusy(c.wabaId)
+    setResubMsg('')
+    try {
+      await adminService.resubscribeWebhook(c.wabaId)
+      setResubMsg(`Re-subscribed ${c.wabaId}`)
+      setTimeout(() => setResubMsg(''), 4000)
+    } catch (e) {
+      setResubMsg(`Failed: ${e.response?.data?.message ?? e.message}`)
+    } finally {
+      setResubBusy(null)
+    }
+  }
+
+  async function handleRefreshName(c) {
+    setResubBusy(c.wabaId)
+    setResubMsg('')
+    try {
+      const res = await adminService.refreshBusinessName(c.wabaId)
+      const newName = res.data?.businessName
+      setResubMsg(newName ? `Updated business name to "${newName}"` : 'Meta returned no name to use')
+      setTimeout(() => setResubMsg(''), 4000)
+      // refresh the list so the row shows the new name
+      adminService.listCustomers(page, 20).then((r) => setCustomers(r.data.content ?? []))
+    } catch (e) {
+      setResubMsg(`Failed: ${e.response?.data?.message ?? e.message}`)
+    } finally {
+      setResubBusy(null)
+    }
+  }
 
   useEffect(() => {
     setLoading(true)
@@ -159,6 +193,14 @@ export default function AdminCustomers() {
           </div>
         )}
 
+        {resubMsg && (
+          <div className={`rounded-md px-4 py-2 mb-4 text-sm ${
+            resubMsg.startsWith('Failed') ? 'bg-red-50 border border-red-200 text-red-700' : 'bg-green-50 border border-green-200 text-green-700'
+          }`}>
+            {resubMsg}
+          </div>
+        )}
+
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-200">
@@ -188,12 +230,30 @@ export default function AdminCustomers() {
                   <td className="px-4 py-3 text-gray-700">{c.workflowCount}</td>
                   <td className="px-4 py-3 text-gray-600">{formatDate(c.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => setInviteFor(c)}
-                      className="text-xs font-medium text-purple-600 hover:text-purple-700"
-                    >
-                      Invite owner
-                    </button>
+                    <div className="flex justify-end gap-3">
+                      <button
+                        onClick={() => handleRefreshName(c)}
+                        disabled={resubBusy === c.wabaId}
+                        className="text-xs font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                        title="Pull the latest business display name from Meta"
+                      >
+                        Refresh name
+                      </button>
+                      <button
+                        onClick={() => handleResubscribe(c)}
+                        disabled={resubBusy === c.wabaId}
+                        className="text-xs font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                        title="Re-subscribe Meta webhook to pick up new subscribed_fields"
+                      >
+                        {resubBusy === c.wabaId ? 'Re-subscribing…' : 'Re-subscribe webhook'}
+                      </button>
+                      <button
+                        onClick={() => setInviteFor(c)}
+                        className="text-xs font-medium text-purple-600 hover:text-purple-700"
+                      >
+                        Invite owner
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

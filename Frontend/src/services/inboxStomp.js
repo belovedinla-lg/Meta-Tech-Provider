@@ -28,6 +28,13 @@ export function createInboxClient() {
       else client.onConnect = () => { attach() }
       return () => { try { sub?.unsubscribe() } catch { /* ignore */ } }
     },
+    publish(destination, body = {}) {
+      if (!client.connected) return false
+      try {
+        client.publish({ destination, body: typeof body === 'string' ? body : JSON.stringify(body) })
+        return true
+      } catch { return false }
+    },
     close() {
       try { client.deactivate() } catch { /* ignore */ }
     },

@@ -62,6 +62,13 @@ public class WorkflowController {
         return ResponseEntity.ok(workflowService.patchStatus(id, isActive));
     }
 
+    @PostMapping("/{id}/duplicate")
+    public ResponseEntity<WorkflowResponse> duplicate(@PathVariable UUID id) {
+        WorkflowResponse existing = workflowService.getWorkflow(id);
+        wabaAuthorizationService.assertAccess(existing.getWabaId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(workflowService.duplicateWorkflow(id));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         WorkflowResponse existing = workflowService.getWorkflow(id);

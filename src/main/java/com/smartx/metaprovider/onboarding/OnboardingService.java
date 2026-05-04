@@ -115,6 +115,18 @@ public class OnboardingService {
                 customerRepository.save(record.getCustomer());
             }
 
+            // Best-effort: backfill the WABA's display name. The frontend often doesn't
+            // know it at signup time, so we fall through to fetching from Meta here.
+            // Only overwrite the placeholder "Unknown" — never clobber a real name.
+            if ("Unknown".equals(record.getCustomer().getBusinessName())) {
+                String fetchedName = metaApiClient.fetchBusinessName(wabaId, tokenDto.getAccessToken());
+                if (fetchedName != null) {
+                    record.getCustomer().setBusinessName(fetchedName);
+                    customerRepository.save(record.getCustomer());
+                    log.info("[ONBOARDING] business_name backfilled for wabaId={}: {}", wabaId, fetchedName);
+                }
+            }
+
             // Step 2: Phone registration
             logEvent(wabaId, "PHONE_REGISTRATION_ATTEMPTED", EventOutcome.SUCCESS, null);
             try {

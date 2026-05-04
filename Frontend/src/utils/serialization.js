@@ -61,6 +61,22 @@ export function serializeCanvas(nodes, edges, wabaId, name, isActive) {
       const falseEdge = outgoing.find((o) => o.handle === 'false')
       action.nextTrueId = trueEdge?.target ?? null
       action.nextFalseId = falseEdge?.target ?? null
+    } else if (nt === 'buttonMessage') {
+      // Per-button routing only. Edges without a btn-N sourceHandle are orphans
+      // (left over from pre-handle data) and we drop them rather than reviving as nextId.
+      const map = {}
+      for (const o of outgoing) {
+        if (o.handle && o.handle.startsWith('btn-')) map[o.handle] = o.target
+      }
+      action.buttonNextIds = map
+      action.nextId = null
+    } else if (nt === 'listMessage') {
+      const map = {}
+      for (const o of outgoing) {
+        if (o.handle && o.handle.startsWith('row-')) map[o.handle] = o.target
+      }
+      action.rowNextIds = map
+      action.nextId = null
     } else {
       action.nextId = outgoing[0]?.target ?? null
     }
@@ -170,9 +186,16 @@ export function deserializeWorkflow(workflow) {
     if (!id) continue
     const a = actions[idIndex.get(id)]
     if (!a) continue
-    const targets = a.type === 'condition'
-      ? [a.nextTrueId, a.nextFalseId]
-      : [a.nextId]
+    let targets
+    if (a.type === 'condition') {
+      targets = [a.nextTrueId, a.nextFalseId]
+    } else if (a.type === 'buttonMessage') {
+      targets = [...Object.values(a.buttonNextIds ?? {}), a.nextId]
+    } else if (a.type === 'listMessage') {
+      targets = [...Object.values(a.rowNextIds ?? {}), a.nextId]
+    } else {
+      targets = [a.nextId]
+    }
     for (const t of targets) {
       if (t && !depth.has(t)) {
         depth.set(t, d + 1)
@@ -206,6 +229,20 @@ export function deserializeWorkflow(workflow) {
     if (a.type === 'condition') {
       if (a.nextTrueId) edges.push(buildEdge(a.id, a.nextTrueId, 'true'))
       if (a.nextFalseId) edges.push(buildEdge(a.id, a.nextFalseId, 'false'))
+    } else if (a.type === 'buttonMessage') {
+      const map = { ...(a.buttonNextIds ?? {}) }
+      // Legacy migration: a bare nextId from the old serializer becomes btn-0's route
+      // (one-time, only fills the slot if it isn't already wired).
+      if (a.nextId && !map['btn-0']) map['btn-0'] = a.nextId
+      for (const [handle, target] of Object.entries(map)) {
+        if (target) edges.push(buildEdge(a.id, target, handle))
+      }
+    } else if (a.type === 'listMessage') {
+      const map = { ...(a.rowNextIds ?? {}) }
+      if (a.nextId && !map['row-0']) map['row-0'] = a.nextId
+      for (const [handle, target] of Object.entries(map)) {
+        if (target) edges.push(buildEdge(a.id, target, handle))
+      }
     } else if (a.nextId) {
       edges.push(buildEdge(a.id, a.nextId))
     }

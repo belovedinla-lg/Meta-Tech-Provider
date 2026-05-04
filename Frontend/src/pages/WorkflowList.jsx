@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useWorkflowStore from '../store/workflowStore'
 import WorkflowCard from '../components/WorkflowCard'
+import { workflowService } from '../services/workflowService'
 import UserMenu from '../components/UserMenu'
 
 const PAGE_SIZE = 10
@@ -21,6 +22,16 @@ function WorkflowList() {
   const currentPage = Math.min(page, totalPages)
   const pageWorkflows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
   const handleCardClick = (id) => navigate(`/flows/${id}`)
+  const handleDuplicate = async (id) => {
+    try {
+      const res = await workflowService.duplicate(id)
+      const newId = res.data?.id
+      await fetchWorkflows()
+      if (newId) navigate(`/flows/${newId}`) // open the new copy ready to edit
+    } catch (err) {
+      alert(err.response?.data?.message ?? 'Failed to duplicate workflow')
+    }
+  }
   const totalCount = workflows.length
   const activeCount = workflows.filter((w) => (w.isActive ?? w.active ?? false)).length
   const inactiveCount = totalCount - activeCount
@@ -78,6 +89,36 @@ function WorkflowList() {
               aria-label="Open inbox"
             >
               Inbox
+            </button>
+            <button onClick={() => navigate('/checkins')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="View agent check-ins"
+            >
+              Check-ins
+            </button>
+            <button onClick={() => navigate('/geofences')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Manage geofences"
+            >
+              Geofences
+            </button>
+            <button onClick={() => navigate('/api-keys')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Manage API keys"
+            >
+              API Keys
+            </button>
+            <button onClick={() => navigate('/api-docs')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="API documentation"
+            >
+              API Docs
+            </button>
+            <button onClick={() => navigate('/templates')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Manage message templates"
+            >
+              Templates
             </button>
             <button onClick={() => navigate('/team')}
               className="text-sm font-medium text-gray-700 hover:text-gray-900"
@@ -160,7 +201,7 @@ function WorkflowList() {
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {pageWorkflows.map((workflow) => (
-                <WorkflowCard key={workflow.id} workflow={workflow} onClick={handleCardClick} />
+                <WorkflowCard key={workflow.id} workflow={workflow} onClick={handleCardClick} onDuplicate={handleDuplicate} />
               ))}
             </div>
             {totalPages > 1 && (

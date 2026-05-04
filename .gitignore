@@ -25,6 +25,8 @@ replay_pid*
 venv/
 node_modules/
 target/
+media/
 .env
 # Frontend
 Frontend/node_modules/
+.DS_Store

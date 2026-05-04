@@ -19,13 +19,18 @@ export default function InboxPage() {
   const claims = useMemo(() => decodeJwt(localStorage.getItem('smartx_auth_token')), [])
   const currentUserEmail = claims?.sub
   const wabaId = claims?.wabaId
+  const roles = claims?.roles ?? []
+  const isAdmin = roles.includes('ADMIN')
 
   const [selected, setSelected] = useState(null)
   const [messages, setMessages] = useState([])
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [listRefreshTick, setListRefreshTick] = useState(0)
+  const [onlineEmails, setOnlineEmails] = useState(new Set())
+  const [typingEmail, setTypingEmail] = useState(null) // email currently typing in selected conv
 
   const clientRef = useRef(null)
+  const typingTimerRef = useRef(null)
 
   // Open a single STOMP client for the page lifetime.
   useEffect(() => {
@@ -71,6 +76,36 @@ export default function InboxPage() {
     return unsub
   }, [selected?.id])
 
+  // Subscribe to WABA-level presence updates.
+  useEffect(() => {
+    if (!wabaId || !clientRef.current) return
+    const unsub = clientRef.current.subscribe(
+      `/topic/waba/${wabaId}/presence`,
+      (emails) => setOnlineEmails(new Set(Array.isArray(emails) ? emails : []))
+    )
+    return unsub
+  }, [wabaId])
+
+  // Subscribe to typing events for the active conversation. Self-typing events
+  // are ignored; everyone else's typing flips an indicator that auto-clears.
+  useEffect(() => {
+    if (!selected || !clientRef.current) return
+    setTypingEmail(null)
+    const unsub = clientRef.current.subscribe(
+      `/topic/conversation/${selected.id}/typing`,
+      (evt) => {
+        if (!evt?.email || evt.email === currentUserEmail) return
+        setTypingEmail(evt.email)
+        if (typingTimerRef.current) clearTimeout(typingTimerRef.current)
+        typingTimerRef.current = setTimeout(() => setTypingEmail(null), 4000)
+      }
+    )
+    return () => {
+      unsub()
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current)
+    }
+  }, [selected?.id, currentUserEmail])
+
   function handleSelect(c) {
     setSelected(c)
     setMessages([])
@@ -99,6 +134,7 @@ export default function InboxPage() {
             onSelect={handleSelect}
             refreshTick={listRefreshTick}
             currentUserEmail={currentUserEmail}
+            onlineEmails={onlineEmails}
           />
         </div>
 
@@ -123,7 +159,17 @@ export default function InboxPage() {
                 </div>
               </div>
               <MessageThread messages={messages} loading={messagesLoading} />
-              <MessageComposer conversation={selected} onSent={handleAfterAction} />
+              {typingEmail && (
+                <div className="px-4 py-1 border-t border-gray-100 bg-gray-50 text-xs text-gray-500 italic">
+                  {typingEmail} is typing…
+                </div>
+              )}
+              <MessageComposer
+                conversation={selected}
+                onSent={handleAfterAction}
+                readOnly={isAdmin}
+                stompClient={clientRef.current}
+              />
             </>
           )}
         </div>
@@ -133,6 +179,8 @@ export default function InboxPage() {
             conversation={selected}
             currentUserEmail={currentUserEmail}
             onUpdate={handleAfterAction}
+            readOnly={isAdmin}
+            onlineEmails={onlineEmails}
           />
         )}
       </div>

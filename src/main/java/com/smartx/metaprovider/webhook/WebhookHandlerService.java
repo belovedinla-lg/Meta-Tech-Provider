@@ -33,6 +33,7 @@ public class WebhookHandlerService {
     private final FlowEngine flowEngine;
     private final ObjectMapper objectMapper;
     private final ConversationService conversationService;
+    private final com.smartx.metaprovider.template.TemplateService templateService;
 
     @Transactional
     public WebhookEvent persistAndAcknowledge(byte[] rawBody) {
@@ -96,6 +97,12 @@ public class WebhookHandlerService {
                     webhookEventRepository.save(event);
                     log.info("[WEBHOOK] eventType=messages wabaId={} routed to INBOX (no bot)", event.getWabaId());
                 }
+            } else if ("message_template_status_update".equals(eventType)) {
+                applyTemplateStatusUpdate(event);
+                event.setRoutingDestination(ROUTING_LOGGING);
+                event.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
+                event.setProcessedAt(Instant.now());
+                webhookEventRepository.save(event);
             } else {
                 event.setRoutingDestination(ROUTING_LOGGING);
                 event.setProcessingStatus(WebhookProcessingStatus.PROCESSED);
@@ -107,6 +114,24 @@ public class WebhookHandlerService {
             log.error("Webhook processing failed for event id={}: {}", event.getId(), e.getMessage());
             event.setProcessingStatus(WebhookProcessingStatus.FAILED);
             webhookEventRepository.save(event);
+        }
+    }
+
+    /** Pulls the template status fields from the webhook value object and hands off to TemplateService. */
+    private void applyTemplateStatusUpdate(WebhookEvent event) {
+        try {
+            JsonNode value = objectMapper.valueToTree(event.getPayload())
+                    .path("entry").path(0)
+                    .path("changes").path(0)
+                    .path("value");
+            String name      = value.path("message_template_name").asText(null);
+            String language  = value.path("message_template_language").asText(null);
+            String evt       = value.path("event").asText(null);
+            String metaId    = value.path("message_template_id").asText(null);
+            String reason    = value.path("reason").asText(null);
+            templateService.applyStatusUpdate(event.getWabaId(), name, language, evt, metaId, reason);
+        } catch (Exception e) {
+            log.warn("[WEBHOOK] template status update failed: {}", e.getMessage());
         }
     }
 

@@ -8,6 +8,8 @@ import useWorkflowStore from '../../../store/workflowStore'
 export default function BaseNode({ id, selected, headerColor, headerLabel, children }) {
   const deleteNodeById = useWorkflowStore((s) => s.deleteNodeById)
   const openConfigModal = useWorkflowStore((s) => s.openConfigModal)
+  const customLabel = useWorkflowStore((s) => s.nodes.find((n) => n.id === id)?.data?.label)
+  const displayLabel = customLabel?.trim() || headerLabel
 
   return (
     <div
@@ -23,7 +25,7 @@ export default function BaseNode({ id, selected, headerColor, headerLabel, child
         className="flex items-center justify-between px-3 py-2 gap-2"
         style={{ backgroundColor: headerColor }}
       >
-        <span className="text-xs font-semibold text-white truncate flex-1">{headerLabel}</span>
+        <span className="text-xs font-semibold text-white truncate flex-1" title={displayLabel}>{displayLabel}</span>
 
         <div className="flex items-center gap-1 flex-shrink-0 nopan">
           {/* Config button */}

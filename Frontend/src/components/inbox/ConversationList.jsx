@@ -20,7 +20,7 @@ function initials(name, phone) {
   return (phone ?? '?').slice(-2)
 }
 
-export default function ConversationList({ selectedId, onSelect, refreshTick, currentUserEmail }) {
+export default function ConversationList({ selectedId, onSelect, refreshTick, currentUserEmail, onlineEmails }) {
   const [conversations, setConversations] = useState([])
   const [loading, setLoading] = useState(true)
   const [filterStatus, setFilterStatus] = useState('OPEN')
@@ -95,8 +95,12 @@ export default function ConversationList({ selectedId, onSelect, refreshTick, cu
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">BOT</span>
                     )}
                     {c.assignedAgentEmail && (
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${ownedByMe ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}>
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-1 ${ownedByMe ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}>
                         {ownedByMe ? 'YOU' : c.assignedAgentName || 'AGENT'}
+                        <span
+                          title={onlineEmails?.has?.(c.assignedAgentEmail) ? 'Online' : 'Offline'}
+                          className={`inline-block h-1.5 w-1.5 rounded-full ${onlineEmails?.has?.(c.assignedAgentEmail) ? 'bg-green-500' : 'bg-gray-400'}`}
+                        />
                       </span>
                     )}
                   </div>

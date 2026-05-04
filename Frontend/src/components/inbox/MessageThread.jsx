@@ -1,8 +1,28 @@
 import { useEffect, useRef } from 'react'
+import MediaInline from './MediaInline'
 
 function formatTime(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleString(undefined, { hour: '2-digit', minute: '2-digit' })
+}
+
+const MEDIA_TYPES = new Set(['IMAGE', 'VIDEO', 'AUDIO', 'DOCUMENT', 'STICKER'])
+
+function MediaSummary({ message }) {
+  // Phase 2b: render media inline by streaming bytes from /api/v1/messages/{id}/media.
+  // Outbound was cached when we sent it; inbound is downloaded from Meta on first view.
+  const content = message.content ?? {}
+  const waType = (message.type || '').toLowerCase()
+  const mediaPayload = content[waType] ?? {}
+  const filename = mediaPayload.filename
+  return (
+    <MediaInline
+      messageId={message.id}
+      type={message.type}
+      caption={message.textBody}
+      filename={filename}
+    />
+  )
 }
 
 function MessageBubble({ message, isOutbound }) {
@@ -10,12 +30,17 @@ function MessageBubble({ message, isOutbound }) {
   const bubbleClass = isOutbound
     ? 'bg-purple-600 text-white rounded-tr-sm'
     : 'bg-white text-gray-900 border border-gray-200 rounded-tl-sm'
+  const isMedia = MEDIA_TYPES.has(message.type)
   return (
     <div className={`flex ${align} mb-2`}>
       <div className={`max-w-[70%] px-3 py-2 rounded-2xl ${bubbleClass}`}>
-        <div className="text-sm whitespace-pre-wrap break-words">
-          {message.textBody || <em className="opacity-70">[{message.type}]</em>}
-        </div>
+        {isMedia ? (
+          <MediaSummary message={message} />
+        ) : (
+          <div className="text-sm whitespace-pre-wrap break-words">
+            {message.textBody || <em className="opacity-70">[{message.type}]</em>}
+          </div>
+        )}
         <div className={`text-[10px] mt-1 ${isOutbound ? 'text-purple-100' : 'text-gray-400'}`}>
           {formatTime(message.createdAt)}
           {isOutbound && message.status && (
