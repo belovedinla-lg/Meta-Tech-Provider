@@ -133,6 +133,136 @@ public class PublicMessageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(SentDto.from(saved));
     }
 
+    /**
+     * Send a media message (image/video/audio/document). Multipart upload — the
+     * file bytes are uploaded to Meta first, then a send-by-id call delivers it.
+     * This guarantees in-order delivery vs. URL-based sends, which Meta would
+     * fetch asynchronously.
+     */
+    @PostMapping(value = "/media", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<SentDto> sendMedia(
+            @RequestParam("wabaId") String wabaId,
+            @RequestParam("to") String to,
+            @org.springframework.web.bind.annotation.RequestPart("file")
+                    org.springframework.web.multipart.MultipartFile file,
+            @RequestParam(value = "caption", required = false) String caption,
+            @RequestParam(value = "type", required = false) String typeOverride
+    ) throws java.io.IOException {
+        authz.assertAccess(wabaId);
+        Customer customer = customer(wabaId);
+        String accessToken = accessToken(customer);
+        String normalizedTo = normalizePhone(to);
+
+        String mime = file.getContentType();
+        String waType = typeOverride != null && !typeOverride.isBlank()
+                ? typeOverride.toLowerCase()
+                : mimeToWaType(mime);
+
+        byte[] bytes = file.getBytes();
+        String mediaId = metaApiClient.uploadMediaBytes(
+                customer.getPhoneNumberId(), bytes, mime, file.getOriginalFilename(), accessToken);
+        MessageResponse resp = metaApiClient.sendMediaMessageById(
+                customer.getPhoneNumberId(), normalizedTo, waType, mediaId, caption, accessToken);
+
+        java.util.Map<String, Object> mediaPayload = new java.util.HashMap<>();
+        mediaPayload.put("id", mediaId);
+        if (caption != null && !caption.isBlank() && !"audio".equals(waType)) {
+            mediaPayload.put("caption", caption);
+        }
+        if (file.getOriginalFilename() != null && "document".equals(waType)) {
+            mediaPayload.put("filename", file.getOriginalFilename());
+        }
+
+        Message saved = persistOutbound(customer, normalizedTo, waTypeToMessageType(waType), Map.of(
+                "messaging_product", "whatsapp",
+                "to", normalizedTo,
+                "type", waType,
+                waType, mediaPayload
+        ), caption, resp.getMessageId());
+        log.info("[API_V2] sendMedia waba={} to={} type={} → {}",
+                wabaId, normalizedTo, waType, saved.getWaMessageId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(SentDto.from(saved));
+    }
+
+    /**
+     * Send media by URL — JSON alternative to the multipart upload. We download
+     * the URL ourselves and upload to Meta to guarantee in-order delivery; if
+     * download fails we fall back to letting Meta fetch the URL directly.
+     */
+    @PostMapping(value = "/media-url", consumes = org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
+    @Transactional
+    public ResponseEntity<SentDto> sendMediaByUrl(@RequestBody SendMediaUrlRequest req) {
+        authz.assertAccess(req.wabaId());
+        if (req.mediaUrl() == null || req.mediaUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mediaUrl is required");
+        }
+        Customer customer = customer(req.wabaId());
+        String accessToken = accessToken(customer);
+        String normalizedTo = normalizePhone(req.to());
+        String waType = (req.type() != null && !req.type().isBlank())
+                ? req.type().toLowerCase()
+                : inferMediaTypeFromUrl(req.mediaUrl());
+
+        MessageResponse resp;
+        try {
+            String mediaId = metaApiClient.uploadMediaFromUrl(
+                    customer.getPhoneNumberId(), req.mediaUrl(), accessToken);
+            resp = metaApiClient.sendMediaMessageById(
+                    customer.getPhoneNumberId(), normalizedTo, waType, mediaId, req.caption(), accessToken);
+        } catch (Exception uploadFail) {
+            // Fallback: let Meta fetch the URL itself. Slower delivery, possibly out of order vs. subsequent sends.
+            log.warn("[API_V2] media upload-from-url failed, falling back to URL send: {}", uploadFail.getMessage());
+            resp = metaApiClient.sendMediaMessage(
+                    customer.getPhoneNumberId(), normalizedTo, waType, req.mediaUrl(), req.caption(), accessToken);
+        }
+
+        java.util.Map<String, Object> mediaPayload = new java.util.HashMap<>();
+        mediaPayload.put("link", req.mediaUrl());
+        if (req.caption() != null && !req.caption().isBlank() && !"audio".equals(waType)) {
+            mediaPayload.put("caption", req.caption());
+        }
+
+        Message saved = persistOutbound(customer, normalizedTo, waTypeToMessageType(waType), Map.of(
+                "messaging_product", "whatsapp",
+                "to", normalizedTo,
+                "type", waType,
+                waType, mediaPayload
+        ), req.caption(), resp.getMessageId());
+        log.info("[API_V2] sendMediaByUrl waba={} to={} type={} url={} → {}",
+                req.wabaId(), normalizedTo, waType, req.mediaUrl(), saved.getWaMessageId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(SentDto.from(saved));
+    }
+
+    private static String inferMediaTypeFromUrl(String url) {
+        if (url == null) return "document";
+        String lower = url.toLowerCase().split("[?#]")[0];
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
+                || lower.endsWith(".gif") || lower.endsWith(".webp")) return "image";
+        if (lower.endsWith(".mp4") || lower.endsWith(".3gp") || lower.endsWith(".3gpp")) return "video";
+        if (lower.endsWith(".mp3") || lower.endsWith(".aac") || lower.endsWith(".ogg")
+                || lower.endsWith(".amr") || lower.endsWith(".m4a")) return "audio";
+        return "document";
+    }
+
+    private static String mimeToWaType(String mime) {
+        if (mime == null) return "document";
+        String m = mime.toLowerCase();
+        if (m.startsWith("image/")) return "image";
+        if (m.startsWith("video/")) return "video";
+        if (m.startsWith("audio/")) return "audio";
+        return "document";
+    }
+
+    private static MessageType waTypeToMessageType(String waType) {
+        return switch (waType) {
+            case "image"    -> MessageType.IMAGE;
+            case "video"    -> MessageType.VIDEO;
+            case "audio"    -> MessageType.AUDIO;
+            default          -> MessageType.DOCUMENT;
+        };
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private Customer customer(String wabaId) {
@@ -206,6 +336,8 @@ public class PublicMessageController {
     // ── DTOs ─────────────────────────────────────────────────────────────────
 
     public record SendTextRequest(String wabaId, String to, String text) {}
+    public record SendMediaUrlRequest(String wabaId, String to, String mediaUrl,
+                                      String caption, String type) {}
     public record SendTemplateRequest(String wabaId, String to, String templateName,
                                       String languageCode, List<String> variables) {}
 

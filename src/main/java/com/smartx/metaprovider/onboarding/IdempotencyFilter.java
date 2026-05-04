@@ -39,9 +39,10 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // Only apply to POST /api/v1/onboarding/**
-        return !"POST".equalsIgnoreCase(request.getMethod())
-                || !request.getRequestURI().startsWith("/api/v1/onboarding/");
+        if (!"POST".equalsIgnoreCase(request.getMethod())) return true;
+        String uri = request.getRequestURI();
+        // Apply to onboarding (legacy) and the public v2 send endpoints (used by external systems).
+        return !(uri.startsWith("/api/v1/onboarding/") || uri.startsWith("/api/v2/messages/"));
     }
 
     @Override

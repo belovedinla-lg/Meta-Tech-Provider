@@ -87,6 +87,9 @@ export default function ApiDocsPage() {
               ['conventions', 'Conventions'],
               ['send-text', 'POST /messages/text'],
               ['send-template', 'POST /messages/template'],
+              ['send-media', 'POST /messages/media'],
+              ['send-media-url', 'POST /messages/media-url'],
+              ['idempotency', 'Idempotency'],
               ['response-format', 'Response format'],
               ['errors', 'Errors'],
               ['phone-format', 'Phone numbers'],
@@ -220,6 +223,106 @@ export default function ApiDocsPage() {
             </p>
           </Section>
 
+          <Section id="send-media" title={<span><MethodBadge method="POST" /> /api/v2/messages/media</span>}>
+            <p className="text-sm text-gray-700 mb-3">
+              Send an image, video, audio, or document. Multipart upload — bytes are uploaded to
+              Meta first, then sent by id. This guarantees in-order delivery (URL-based fetches
+              are slower and can arrive out of order). Subject to the 24h window same as text.
+            </p>
+
+            <h3 className="text-sm font-semibold text-gray-800 mb-2">Form fields</h3>
+            <table className="w-full text-xs border border-gray-200 rounded-md mb-3">
+              <thead className="bg-gray-50"><tr>
+                <th className="text-left px-2 py-1.5 font-semibold">Field</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Type</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Required</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Description</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                <tr><td className="px-2 py-1.5 font-mono">wabaId</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">Your WABA ID (form field, not file).</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">to</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">Recipient phone, digits only.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">file</td><td className="px-2 py-1.5 text-gray-600">file</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">The media file. Type inferred from MIME.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">caption</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">No</td><td className="px-2 py-1.5 text-gray-600">Optional caption (audio ignores).</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">type</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">No</td><td className="px-2 py-1.5 text-gray-600">Override: <code className="bg-gray-100 px-1 rounded">image</code>, <code className="bg-gray-100 px-1 rounded">video</code>, <code className="bg-gray-100 px-1 rounded">audio</code>, or <code className="bg-gray-100 px-1 rounded">document</code>.</td></tr>
+              </tbody>
+            </table>
+
+            <h3 className="text-sm font-semibold text-gray-800 mb-2 mt-4">Example</h3>
+            <CodeBlock>{`curl -X POST ${apiBase}/api/v2/messages/media \\
+  -H "Authorization: Bearer wsk_..." \\
+  -F "wabaId=${sampleWaba}" \\
+  -F "to=919885296195" \\
+  -F "file=@/path/to/invoice.pdf" \\
+  -F "caption=Your invoice for May"`}</CodeBlock>
+
+            <h3 className="text-sm font-semibold text-gray-800 mb-2 mt-4">Size + format limits</h3>
+            <ul className="list-disc pl-5 space-y-1 text-xs text-gray-700">
+              <li><strong>Image</strong>: JPEG, PNG. Max 5 MB.</li>
+              <li><strong>Video</strong>: MP4, 3GPP. Max 16 MB. Single audio stream + H.264.</li>
+              <li><strong>Audio</strong>: AAC, AMR, MP3, MP4, OGG. Max 16 MB.</li>
+              <li><strong>Document</strong>: PDF, DOCX, XLSX, PPTX, TXT, etc. Max 100 MB.</li>
+            </ul>
+          </Section>
+
+          <Section id="send-media-url" title={<span><MethodBadge method="POST" /> /api/v2/messages/media-url</span>}>
+            <p className="text-sm text-gray-700 mb-3">
+              JSON alternative when your file is already hosted publicly (S3, CDN, your own
+              server). We download it, re-upload to Meta, then send by id — keeps delivery in
+              order. If we can't fetch the URL we fall back to letting Meta fetch it directly.
+            </p>
+
+            <h3 className="text-sm font-semibold text-gray-800 mb-2">Body</h3>
+            <table className="w-full text-xs border border-gray-200 rounded-md mb-3">
+              <thead className="bg-gray-50"><tr>
+                <th className="text-left px-2 py-1.5 font-semibold">Field</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Type</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Required</th>
+                <th className="text-left px-2 py-1.5 font-semibold">Description</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                <tr><td className="px-2 py-1.5 font-mono">wabaId</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">Your WABA ID.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">to</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">Recipient phone.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">mediaUrl</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">Yes</td><td className="px-2 py-1.5 text-gray-600">Publicly fetchable HTTPS URL.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">type</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">No</td><td className="px-2 py-1.5 text-gray-600">Override; otherwise inferred from URL extension. Allowed: <code className="bg-gray-100 px-1 rounded">image</code>, <code className="bg-gray-100 px-1 rounded">video</code>, <code className="bg-gray-100 px-1 rounded">audio</code>, <code className="bg-gray-100 px-1 rounded">document</code>.</td></tr>
+                <tr><td className="px-2 py-1.5 font-mono">caption</td><td className="px-2 py-1.5 text-gray-600">string</td><td className="px-2 py-1.5">No</td><td className="px-2 py-1.5 text-gray-600">Optional caption (audio ignores).</td></tr>
+              </tbody>
+            </table>
+
+            <h3 className="text-sm font-semibold text-gray-800 mb-2 mt-4">Example</h3>
+            <CodeBlock>{`curl -X POST ${apiBase}/api/v2/messages/media-url \\
+  -H "Authorization: Bearer wsk_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "wabaId": "${sampleWaba}",
+    "to": "919885296195",
+    "mediaUrl": "https://cdn.example.com/invoices/INV-12345.pdf",
+    "caption": "Your invoice for May"
+  }'`}</CodeBlock>
+
+            <p className="text-xs text-gray-500 mt-3">
+              Note: <code className="bg-gray-100 px-1 rounded">mediaUrl</code> must be reachable from our server. URLs behind auth or VPN won't work; use the multipart endpoint above for those.
+            </p>
+          </Section>
+
+          <Section id="idempotency" title="Idempotency">
+            <p className="text-sm text-gray-700 mb-3">
+              Add an <code className="bg-gray-100 px-1 rounded text-xs">Idempotency-Key</code> header to any send endpoint
+              and the platform will dedupe retries within 24 hours. Same key → cached response. The message goes
+              to Meta exactly once even if your network or job queue redrives the call.
+            </p>
+            <CodeBlock>{`curl -X POST ${apiBase}/api/v2/messages/template \\
+  -H "Authorization: Bearer wsk_..." \\
+  -H "Idempotency-Key: a3f8c2e0-...-9b7a" \\
+  -H "Content-Type: application/json" \\
+  -d '{ ... }'`}</CodeBlock>
+            <ul className="list-disc pl-5 mt-3 space-y-1 text-sm text-gray-700">
+              <li><strong>Recommended</strong>: use a UUID per logical send (e.g. one per invoice, reminder, notification).</li>
+              <li>Cached responses expire after <strong>24 hours</strong>.</li>
+              <li>Only successful (2xx) responses are cached. Errors aren't, so you can retry after fixing the underlying problem.</li>
+              <li>Clients <strong>must</strong> generate unique keys per logical request — don't recycle.</li>
+            </ul>
+          </Section>
+
           <Section id="response-format" title="Response format">
             <p className="text-sm text-gray-700 mb-3">All send endpoints return a uniform envelope:</p>
             <CodeBlock language="json">{`{
@@ -289,8 +392,6 @@ Delivered:      "Hi Acme Corp, your invoice #INV-2026-0042 is due on May 15."`}<
 
           <Section id="coming-soon" title="Coming soon">
             <ul className="list-disc pl-5 space-y-1 text-sm text-gray-700">
-              <li><strong>Send media</strong> — upload + send image/video/document by URL or multipart.</li>
-              <li><strong>Idempotency-Key header</strong> — safe retries; same key within 24h returns the cached response.</li>
               <li><strong>Outbound webhooks</strong> — get notified at your URL when a sent message is delivered, read, or fails.</li>
               <li><strong>Inbound message forwarding</strong> — receive customer replies at your URL.</li>
               <li><strong>Per-key rate limits + activity log</strong>.</li>
