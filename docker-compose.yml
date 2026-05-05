@@ -1,0 +1,44 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smartx_postgres
+    environment:
+      POSTGRES_DB: smartx_dev
+      POSTGRES_USER: smartx
+      POSTGRES_PASSWORD: smartx
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5433:5432"            # ← changed from 5432 to 5433
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartx_redis
+    ports:
+      - "6379:6379"
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DATABASE_URL: jdbc:postgresql://postgres:5432/smartx_dev
+      DATABASE_USERNAME: smartx
+      DATABASE_PASSWORD: smartx
+      META_APP_ID: ${META_APP_ID}
+      META_APP_SECRET: ${META_APP_SECRET}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      WEBHOOK_VERIFY_TOKEN: ${WEBHOOK_VERIFY_TOKEN}
+      GRAPH_API_VERSION: v19.0
+      WEBHOOK_URL: ${WEBHOOK_URL}
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  postgres_data:
