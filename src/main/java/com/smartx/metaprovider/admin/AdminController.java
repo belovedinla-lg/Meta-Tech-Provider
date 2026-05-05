@@ -232,10 +232,12 @@ public class AdminController {
     @PutMapping("/email-settings")
     @PreAuthorize("hasRole('ADMIN')")
     public EmailSettingsDto updateEmailSettings(@RequestBody EmailSettingsUpdateRequest req) {
-        var s = emailSettingsRepository.get();
-        if (s == null) {
-            s = com.smartx.metaprovider.domain.EmailSettings.builder().id(1).transport("NONE").build();
-        }
+        var existing = emailSettingsRepository.get();
+        // Final reference for the lambda below; ternary keeps a single assignment.
+        final var s = existing != null
+                ? existing
+                : com.smartx.metaprovider.domain.EmailSettings.builder().id(1).transport("NONE").build();
+
         s.setTransport(req.transport() == null ? "NONE" : req.transport().toUpperCase());
         s.setSmtpHost(emptyToNullSettings(req.smtpHost()));
         s.setSmtpPort(req.smtpPort() == null ? 587 : req.smtpPort());
