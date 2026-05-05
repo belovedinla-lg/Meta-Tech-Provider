@@ -34,9 +34,49 @@ import java.util.Properties;
 public class EmailService {
 
     private final AppProperties appProperties;
+    private final com.smartx.metaprovider.repository.EmailSettingsRepository emailSettingsRepository;
 
-    public EmailService(AppProperties appProperties) {
+    public EmailService(AppProperties appProperties,
+                        com.smartx.metaprovider.repository.EmailSettingsRepository emailSettingsRepository) {
         this.appProperties = appProperties;
+        this.emailSettingsRepository = emailSettingsRepository;
+    }
+
+    /**
+     * Resolve the effective email config: DB overrides AppProperties when set.
+     * Lets admins flip transports from the UI without restart.
+     */
+    private AppProperties.Email effectiveConfig() {
+        var fromYaml = appProperties.getEmail();
+        var db = emailSettingsRepository.get();
+        if (db == null || db.getTransport() == null
+                || "NONE".equalsIgnoreCase(db.getTransport())) {
+            return fromYaml;
+        }
+        AppProperties.Email merged = new AppProperties.Email();
+        merged.setSendgridApiKey(fromYaml.getSendgridApiKey());
+        merged.setSmtpHost(fromYaml.getSmtpHost());
+        merged.setSmtpPort(fromYaml.getSmtpPort());
+        merged.setSmtpUsername(fromYaml.getSmtpUsername());
+        merged.setSmtpPassword(fromYaml.getSmtpPassword());
+        merged.setSmtpStartTls(fromYaml.isSmtpStartTls());
+        merged.setFromAddress(fromYaml.getFromAddress());
+        merged.setFromName(fromYaml.getFromName());
+
+        if ("SMTP".equalsIgnoreCase(db.getTransport())) {
+            merged.setSendgridApiKey(null);
+            if (db.getSmtpHost() != null && !db.getSmtpHost().isBlank()) merged.setSmtpHost(db.getSmtpHost());
+            if (db.getSmtpPort() != null) merged.setSmtpPort(db.getSmtpPort());
+            if (db.getSmtpUsername() != null && !db.getSmtpUsername().isBlank()) merged.setSmtpUsername(db.getSmtpUsername());
+            if (db.getSmtpPassword() != null && !db.getSmtpPassword().isBlank()) merged.setSmtpPassword(db.getSmtpPassword());
+            if (db.getSmtpStartTls() != null) merged.setSmtpStartTls(db.getSmtpStartTls());
+        } else if ("SENDGRID".equalsIgnoreCase(db.getTransport())) {
+            merged.setSmtpHost(null);
+            if (db.getSendgridApiKey() != null && !db.getSendgridApiKey().isBlank()) merged.setSendgridApiKey(db.getSendgridApiKey());
+        }
+        if (db.getFromAddress() != null && !db.getFromAddress().isBlank()) merged.setFromAddress(db.getFromAddress());
+        if (db.getFromName() != null && !db.getFromName().isBlank()) merged.setFromName(db.getFromName());
+        return merged;
     }
 
     public boolean sendInviteEmail(String toEmail, String inviteLink) {
