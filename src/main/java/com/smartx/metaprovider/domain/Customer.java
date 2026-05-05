@@ -33,6 +33,13 @@ public class Customer {
     @Builder.Default
     private CustomerStatus status = CustomerStatus.PENDING;
 
+    @Column(name = "fallback_enabled", nullable = false)
+    @Builder.Default
+    private Boolean fallbackEnabled = false;
+
+    @Column(name = "fallback_message", columnDefinition = "TEXT")
+    private String fallbackMessage;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

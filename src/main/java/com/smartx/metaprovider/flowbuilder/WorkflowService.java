@@ -68,6 +68,7 @@ public class WorkflowService {
                 .triggerConfig(request.getTriggerConfig())
                 .actions(request.getActions())
                 .isActive(true)
+                .fallbackMessage(request.getFallbackMessage())
                 .build();
 
         return toResponse(workflowRepository.save(workflow));
@@ -81,6 +82,7 @@ public class WorkflowService {
         workflow.setTriggerType(request.getTriggerType());
         workflow.setTriggerConfig(request.getTriggerConfig());
         workflow.setActions(request.getActions());
+        workflow.setFallbackMessage(request.getFallbackMessage());
         return toResponse(workflowRepository.save(workflow));
     }
 
@@ -136,6 +138,7 @@ public class WorkflowService {
                         : new java.util.HashMap<>(source.getTriggerConfig()))
                 .actions(cloned)
                 .isActive(false)
+                .fallbackMessage(source.getFallbackMessage())
                 .build();
         Workflow saved = workflowRepository.save(copy);
         log.info("[WORKFLOW] duplicated source={} into {}", id, saved.getId());
@@ -211,6 +214,7 @@ public class WorkflowService {
                 .triggerConfig(w.getTriggerConfig())
                 .actions(w.getActions())
                 .isActive(w.isActive())
+                .fallbackMessage(w.getFallbackMessage())
                 .createdAt(w.getCreatedAt())
                 .updatedAt(w.getUpdatedAt())
                 .build();

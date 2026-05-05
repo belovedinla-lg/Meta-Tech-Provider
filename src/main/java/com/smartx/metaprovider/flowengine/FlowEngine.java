@@ -75,18 +75,36 @@ public class FlowEngine {
             List<Workflow> active = workflowRepository.findByWabaIdAndIsActive(wabaId, true);
             log.info("[FLOW_ENGINE] Processing event id={} wabaId={} activeWorkflows={}",
                     event.getId(), wabaId, active.size());
+            boolean anyMatched = false;
             for (Workflow workflow : active) {
                 boolean matched = triggerEvaluator.evaluate(workflow, event);
                 log.info("[FLOW_ENGINE] workflowId={} triggerType={} eventId={} matched={}",
                         workflow.getId(), workflow.getTriggerType(), event.getId(), matched);
                 if (matched && convOpt.isPresent()) {
                     startNewRun(convOpt.get(), workflow, event);
+                    anyMatched = true;
                     break; // first match wins
                 }
+            }
+
+            // No flow matched — if the customer has a fallback configured and the bot
+            // is still handling this conversation, send it so we don't go silent.
+            if (!anyMatched && convOpt.isPresent() && contactPhone != null) {
+                maybeSendFallback(convOpt.get(), event);
             }
         } finally {
             finalize(event);
         }
+    }
+
+    private void maybeSendFallback(Conversation conv, WebhookEvent event) {
+        if (!conv.isBotHandling()) return;
+        if (event.getCustomer() == null) return;
+        Boolean enabled = event.getCustomer().getFallbackEnabled();
+        String message = event.getCustomer().getFallbackMessage();
+        if (enabled == null || !enabled) return;
+        if (message == null || message.isBlank()) return;
+        actionExecutor.sendFallbackText(event, message);
     }
 
     /**
@@ -145,6 +163,26 @@ public class FlowEngine {
     }
 
     private void captureAnswerAndResume(FlowRun run, WebhookEvent event) {
+        // If the paused step has shape expectations (button tap, list pick, location,
+        // email/phone) and the user's reply doesn't fit, re-prompt with the flow's
+        // fallback message and stay paused on the same step. The user gets another
+        // shot without losing their place.
+        List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
+        Map<String, Object> pausedAction = pausedAction(run, actions);
+        if (pausedAction != null && !isValidAnswerForStep(pausedAction, event)) {
+            String fallback = run.getWorkflow().getFallbackMessage();
+            if (fallback != null && !fallback.isBlank()) {
+                actionExecutor.sendFallbackText(event, fallback);
+                run.setLastStepAt(Instant.now());
+                flowRunRepository.save(run);
+                log.info("[FLOW_ENGINE] Per-flow fallback fired for flowRunId={} step={}",
+                        run.getId(), pausedAction.get("type"));
+                return;
+            }
+            // No fallback configured — fall through to legacy behaviour (capture
+            // whatever they sent and advance, lossy but predictable).
+        }
+
         Object answer = extractAnswerValue(event);
         if (run.getAwaitingVarName() != null && answer != null) {
             run.getCapturedVars().put(run.getAwaitingVarName(), answer);
@@ -156,7 +194,6 @@ public class FlowEngine {
         // Advance past the paused step. In graph mode that means following its
         // nextId pointer; in linear mode just bump the index. For interactive
         // (button/list) pauses the next node depends on which choice was tapped.
-        List<Map<String, Object>> actions = nullSafe(run.getWorkflow().getActions());
         if (isGraph(actions) && run.getCurrentNodeId() != null) {
             Map<String, Object> action = findById(actions, run.getCurrentNodeId());
             String nextId = nextIdForResume(action, event);
@@ -169,6 +206,58 @@ public class FlowEngine {
         log.info("[FLOW_ENGINE] Resuming flowRunId={} capturedVars={}",
                 run.getId(), run.getCapturedVars().keySet());
         runFromCurrentStep(run, event);
+    }
+
+    private Map<String, Object> pausedAction(FlowRun run, List<Map<String, Object>> actions) {
+        if (isGraph(actions)) {
+            return run.getCurrentNodeId() == null ? null : findById(actions, run.getCurrentNodeId());
+        }
+        if (run.getCurrentStepIndex() < 0 || run.getCurrentStepIndex() >= actions.size()) return null;
+        return actions.get(run.getCurrentStepIndex());
+    }
+
+    /**
+     * Whether the inbound message satisfies the paused step's expected shape.
+     *  - askQuestion        → anything (free-form)
+     *  - buttonMessage      → interactive button_reply
+     *  - listMessage        → interactive list_reply
+     *  - locationPicker     → location message
+     *  - captureEmailPhone  → text matching email or phone (per captureType)
+     *  - anything else      → treat as valid (no shape constraint)
+     */
+    private boolean isValidAnswerForStep(Map<String, Object> action, WebhookEvent event) {
+        String type = (String) action.get("type");
+        if (type == null) return true;
+        JsonNode msg = messageNode(event);
+        String msgType = msg.path("type").asText("");
+        return switch (type) {
+            case "buttonMessage" -> "interactive".equals(msgType)
+                    && "button_reply".equals(msg.path("interactive").path("type").asText(""));
+            case "listMessage" -> "interactive".equals(msgType)
+                    && "list_reply".equals(msg.path("interactive").path("type").asText(""));
+            case "locationPicker" -> "location".equals(msgType);
+            case "captureEmailPhone" -> {
+                String body = extractTextBody(event);
+                if (body == null || body.isBlank()) yield false;
+                String captureType = ((String) action.getOrDefault("captureType", "details")).toLowerCase();
+                yield switch (captureType) {
+                    case "email" -> looksLikeEmail(body);
+                    case "phone" -> looksLikePhone(body);
+                    default -> looksLikeEmail(body) || looksLikePhone(body);
+                };
+            }
+            default -> true;
+        };
+    }
+
+    private static boolean looksLikeEmail(String s) {
+        return s != null && s.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    }
+
+    private static boolean looksLikePhone(String s) {
+        if (s == null) return false;
+        String digits = s.replaceAll("[^0-9]", "");
+        return digits.length() >= 7 && digits.length() <= 15;
     }
 
     private void startNewRun(Conversation conv, Workflow workflow, WebhookEvent event) {

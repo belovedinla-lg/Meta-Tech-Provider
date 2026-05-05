@@ -25,4 +25,6 @@ public class WorkflowRequest {
 
     @NotEmpty(message = "At least one action is required")
     private List<Map<String, Object>> actions;
+
+    private String fallbackMessage;
 }

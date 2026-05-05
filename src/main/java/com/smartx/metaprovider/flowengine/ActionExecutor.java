@@ -52,6 +52,30 @@ public class ActionExecutor {
     }
 
     /**
+     * Send a one-shot fallback text outside of any flow run. Used by FlowEngine when
+     * an inbound message doesn't match any workflow trigger and the customer has
+     * configured a "no-flow-matched" reply.
+     */
+    public void sendFallbackText(WebhookEvent event, String text) {
+        if (text == null || text.isBlank()) return;
+        String to = extractSenderPhone(event);
+        if (to == null) return;
+        String token = resolveAccessToken(event);
+        if (token == null) {
+            log.warn("[FLOW_ENGINE] fallback skipped: no access token for waba={}", event.getWabaId());
+            return;
+        }
+        try {
+            MessageResponse resp = metaApiClient.sendTextMessage(
+                    event.getPhoneNumberId(), to, text, token);
+            persistBotText(event, to, text, resp);
+            log.info("[FLOW_ENGINE] Sent fallback message to {} (waba={})", to, event.getWabaId());
+        } catch (Exception e) {
+            log.warn("[FLOW_ENGINE] fallback send failed: {}", e.getMessage());
+        }
+    }
+
+    /**
      * Execute one action. Returns CONTINUE to advance to the next step, or
      * PAUSE to suspend the run (e.g. askQuestion is awaiting an answer).
      */

@@ -22,6 +22,7 @@ import ApiKeysPage from './pages/ApiKeysPage'
 import ApiDocsPage from './pages/ApiDocsPage'
 import ImpersonationLogPage from './pages/ImpersonationLogPage'
 import AdminSettingsPage from './pages/AdminSettingsPage'
+import FallbackPage from './pages/FallbackPage'
 
 function NotFound() {
   return (
@@ -63,6 +64,7 @@ function App() {
               <Route path="/inbox" element={<InboxPage />} />
               <Route path="/checkins" element={<CheckInsPage />} />
               <Route path="/templates" element={<TemplatesPage />} />
+              <Route path="/fallback" element={<FallbackPage />} />
               <Route path="/geofences" element={<GeofencesPage />} />
               <Route path="/api-keys" element={<ApiKeysPage />} />
               <Route path="/api-docs" element={<ApiDocsPage />} />
