@@ -19,6 +19,7 @@ public class WorkflowResponse {
     private Map<String, Object> triggerConfig;
     private List<Map<String, Object>> actions;
     private boolean isActive;
+    private String fallbackMessage;
     private Instant createdAt;
     private Instant updatedAt;
 }

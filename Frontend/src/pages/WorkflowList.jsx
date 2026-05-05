@@ -120,6 +120,12 @@ function WorkflowList() {
             >
               Templates
             </button>
+            <button onClick={() => navigate('/fallback')}
+              className="text-sm font-medium text-gray-700 hover:text-gray-900"
+              aria-label="Configure fallback message"
+            >
+              Fallback
+            </button>
             <button onClick={() => navigate('/team')}
               className="text-sm font-medium text-gray-700 hover:text-gray-900"
               aria-label="Manage team"

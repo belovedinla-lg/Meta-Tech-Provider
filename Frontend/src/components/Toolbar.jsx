@@ -7,6 +7,7 @@ export default function Toolbar({ onTestFlow }) {
   const nodes = useWorkflowStore((s) => s.nodes)
   const edges = useWorkflowStore((s) => s.edges)
   const setFlowName = useWorkflowStore((s) => s.setFlowName)
+  const setFallbackMessage = useWorkflowStore((s) => s.setFallbackMessage)
   const saveWorkflow = useWorkflowStore((s) => s.saveWorkflow)
   const deleteWorkflow = useWorkflowStore((s) => s.deleteWorkflow)
   const toggleActive = useWorkflowStore((s) => s.toggleActive)
@@ -19,6 +20,8 @@ export default function Toolbar({ onTestFlow }) {
   const [nameInput, setNameInput] = useState(currentWorkflow.name)
   const [nameError, setNameError] = useState('')
   const [showConfirmDialog, setShowConfirmDialog] = useState(false)
+  const [showFallbackDialog, setShowFallbackDialog] = useState(false)
+  const [fallbackDraft, setFallbackDraft] = useState(currentWorkflow.fallbackMessage ?? '')
   const prevNameRef = useRef(currentWorkflow.name)
 
   useEffect(() => {
@@ -244,6 +247,28 @@ export default function Toolbar({ onTestFlow }) {
           )}
         </div>
 
+        {/* Fallback message button */}
+        <button
+          type="button"
+          onClick={() => { setFallbackDraft(currentWorkflow.fallbackMessage ?? ''); setShowFallbackDialog(true) }}
+          aria-label="Configure flow fallback"
+          title={currentWorkflow.fallbackMessage ? 'Fallback configured' : 'No fallback configured'}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors focus:outline-none"
+          style={{
+            background: 'rgba(255,255,255,0.05)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            color: currentWorkflow.fallbackMessage ? '#a78bfa' : '#94a3b8',
+          }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Fallback
+          {currentWorkflow.fallbackMessage && (
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: '#a78bfa' }} />
+          )}
+        </button>
+
         {/* Publish toggle */}
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
           <span className="text-xs font-medium" style={{ color: '#94a3b8' }}>Publish</span>
@@ -302,6 +327,43 @@ export default function Toolbar({ onTestFlow }) {
           </button>
         )}
       </div>
+
+      {/* ── Fallback message dialog ── */}
+      {showFallbackDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} role="dialog" aria-modal="true" aria-labelledby="fallback-dialog-title">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-lg w-full mx-4">
+            <h2 id="fallback-dialog-title" className="text-base font-semibold text-gray-900">Flow fallback message</h2>
+            <p className="text-xs text-gray-500 mt-1">
+              Sent when this flow is paused on a step that expects a button tap, list pick,
+              location, or email/phone, and the user replies with something else. The flow stays
+              on the same step so they can try again. Leave blank to disable for this flow.
+            </p>
+            <textarea
+              value={fallbackDraft}
+              maxLength={1024}
+              onChange={(e) => setFallbackDraft(e.target.value)}
+              placeholder="Sorry, I didn't catch that. Please tap one of the buttons above to continue."
+              rows={4}
+              className="mt-4 w-full px-3 py-2 border border-gray-200 rounded-xl text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
+            />
+            <div className="mt-1 flex justify-end text-xs text-gray-400">{fallbackDraft.length} / 1024</div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button type="button" onClick={() => setShowFallbackDialog(false)} className="px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors focus:outline-none">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => { setFallbackMessage(fallbackDraft.trim()); setShowFallbackDialog(false) }}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-white transition-colors focus:outline-none"
+                style={{ background: 'linear-gradient(135deg, #7C3AED, #6d28d9)' }}
+              >
+                Apply
+              </button>
+            </div>
+            <p className="text-xs text-gray-400 mt-3">Don't forget to save the flow afterwards.</p>
+          </div>
+        </div>
+      )}
 
       {/* ── Confirm delete dialog ── */}
       {showConfirmDialog && (

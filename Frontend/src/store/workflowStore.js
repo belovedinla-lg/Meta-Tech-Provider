@@ -47,6 +47,7 @@ const defaultCurrentWorkflow = {
   name: 'Untitled Flow',
   wabaId: '',
   isActive: false,
+  fallbackMessage: '',
   isDirty: false,
   isSaving: false,
   saveError: null,
@@ -123,6 +124,7 @@ const useWorkflowStore = create((set, get) => ({
           name: workflow.name,
           wabaId: workflow.wabaId,
           isActive: workflow.isActive ?? workflow.active ?? false,
+          fallbackMessage: workflow.fallbackMessage ?? '',
           isDirty: false,
           isSaving: false,
           saveError: null,
@@ -145,6 +147,13 @@ const useWorkflowStore = create((set, get) => ({
   setFlowName: (name) => {
     set((state) => ({
       currentWorkflow: { ...state.currentWorkflow, name, isDirty: true },
+    }))
+    get().saveDraft()
+  },
+
+  setFallbackMessage: (fallbackMessage) => {
+    set((state) => ({
+      currentWorkflow: { ...state.currentWorkflow, fallbackMessage, isDirty: true },
     }))
     get().saveDraft()
   },
@@ -174,7 +183,8 @@ const useWorkflowStore = create((set, get) => ({
         nodes, edges,
         currentWorkflow.wabaId,
         currentWorkflow.name,
-        currentWorkflow.isActive
+        currentWorkflow.isActive,
+        currentWorkflow.fallbackMessage
       )
 
       let response

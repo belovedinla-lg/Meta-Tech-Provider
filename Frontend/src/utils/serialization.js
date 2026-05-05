@@ -27,7 +27,7 @@ const TRIGGER_TYPE_MAP = {
  * traverse branches at runtime. The first action in the array is
  * always the one connected to the trigger.
  */
-export function serializeCanvas(nodes, edges, wabaId, name, isActive) {
+export function serializeCanvas(nodes, edges, wabaId, name, isActive, fallbackMessage) {
   const triggerNode = nodes.find(isTriggerNode)
   const triggerNodeType = triggerNode?.data?.nodeType ?? 'webhookTrigger'
   const triggerType = TRIGGER_TYPE_MAP[triggerNodeType] ?? 'KEYWORD_MATCH'
@@ -100,7 +100,7 @@ export function serializeCanvas(nodes, edges, wabaId, name, isActive) {
     actions.push({ id: 'auto-1', type: 'textMessage', label: 'Text Message', messageContent: 'Hello!' })
   }
 
-  return { wabaId, name, triggerType, triggerConfig, actions, isActive }
+  return { wabaId, name, triggerType, triggerConfig, actions, isActive, fallbackMessage }
 }
 
 /**
